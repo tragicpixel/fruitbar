@@ -333,7 +333,36 @@ paths:
       tags: [Orders]
       operationId: createOrder
       summary: Create an order with server-calculated totals
-      description: Omit ID. ownerid defaults to the authenticated user. Customers may use only their own ownerid; employees and admins may choose any existing account. Requires existing products and unique product IDs. Cash and mock payments only; card details, taxrate and monetary totals are rejected. The configured server tax rate is 0.05 in the demo. Stock is descriptive inventory data; order CRUD does not reserve or decrement stock.
+      description: |
+        Omit ID. ownerid defaults to the authenticated user. Customers may use only
+        their own ownerid; employees and admins may choose any existing account.
+        Requires existing products and unique product IDs. Cash and mock payments
+        only; card details, taxrate and monetary totals are rejected. The configured
+        server tax rate is 0.05 in the demo. Stock is descriptive inventory data;
+        order CRUD does not reserve or decrement stock.
+
+        Supply Idempotency-Key to make retries safe. Its scope is the authenticated
+        account, not ownerid. The same key and normalized owner/items/payment input
+        return the original order's current saved representation with status 201,
+        without creating or updating an order. Item order and server-derived prices
+        and tax do not affect request identity. Concurrent same-key requests share
+        one committed creation; a rolled-back attempt does not consume the key.
+        Changed input returns 409 (idempotency_conflict); a deleted original returns
+        409 (idempotency_unavailable), never recreation. Customer retries still
+        require current ownership. Keys do not expire automatically and remain as
+        tombstones after order deletion; deleting the actor account removes them.
+        Requests without the header retain legacy, non-idempotent behavior.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: One unique key per new order submission; reuse it for retries. The browser sends a random UUID. Repeated header values are rejected.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[A-Za-z0-9._:-]{1,128}$'
+            example: '50c29257-3333-4444-9999-bb871f9509ea'
       requestBody:
         required: true
         content:
@@ -348,6 +377,7 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/CreationConflict'}
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '500': {$ref: '#/components/responses/ServerError'}
@@ -586,7 +616,9 @@ components:
       properties:
         code: {type: integer}
         message: {type: string}
-        kind: {type: string, description: Present as edit_conflict for stale versions or timeout for deadline failures; other errors omit this field.}
+        kind:
+          type: string
+          description: Present as edit_conflict for stale updates, timeout for deadline failures, idempotency_conflict for a changed creation payload under the same key, or idempotency_unavailable when the original order was deleted. Other errors omit this field.
         errors:
           type: [array, 'null']
           items:
@@ -802,6 +834,11 @@ components:
           schema: {$ref: '#/components/schemas/ErrorEnvelope'}
     Conflict:
       description: Duplicate username, protected references, or a stale record version. Stale edits include error.kind=edit_conflict and leave the record unchanged.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    CreationConflict:
+      description: The same account/key was used with different order input (error.kind=idempotency_conflict), or its original order was deleted (error.kind=idempotency_unavailable). No new order is created. These are separate from edit_conflict; recover the original submission or check saved orders before starting a new one.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorEnvelope'}

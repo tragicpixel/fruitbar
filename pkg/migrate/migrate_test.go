@@ -23,7 +23,7 @@ func TestMigrationFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) != 2 || migrations[0].name != "initial" || migrations[1].name != "record_versions" {
+	if len(migrations) != 3 || migrations[0].name != "initial" || migrations[1].name != "record_versions" || migrations[2].name != "order_idempotency" {
 		t.Fatalf("unexpected migration sequence: %+v", migrations)
 	}
 	unix := fstest.MapFS{"migrations/0001_example.sql": {Data: []byte("SELECT 1;\nSELECT 2;\n")}}
@@ -110,7 +110,7 @@ func scalar(t *testing.T, db *sql.DB, query string) int64 {
 func TestMigrateFreshAndRepeat(t *testing.T) {
 	db, _ := migrationDB(t)
 	runMigrations(t, db)
-	for table, want := range map[string]int64{"users": 3, "products": 4, "orders": 1, "items": 2, "schema_migrations": 2} {
+	for table, want := range map[string]int64{"users": 3, "products": 4, "orders": 1, "items": 2, "order_creations": 0, "schema_migrations": 3} {
 		if got := scalar(t, db, "SELECT count(*) FROM "+table); got != want {
 			t.Fatalf("%s count=%d, want %d", table, got, want)
 		}
@@ -199,8 +199,8 @@ func TestAdoptLegacyPreservesExistingRecordsAndSequences(t *testing.T) {
 	if got := scalar(t, db, "SELECT count(*) FROM users WHERE name='admin'"); got != 0 {
 		t.Fatal("adoption recreated a renamed demo account")
 	}
-	if got := scalar(t, db, "SELECT count(*) FROM schema_migrations"); got != 2 {
-		t.Fatalf("recorded %d migrations, want 2", got)
+	if got := scalar(t, db, "SELECT count(*) FROM schema_migrations"); got != 3 {
+		t.Fatalf("recorded %d migrations, want 3", got)
 	}
 	runMigrations(t, db)
 	if !reflect.DeepEqual(before, snapshot(t, db)) {
@@ -275,7 +275,7 @@ func TestFailedMigrationRollsBackDDLHistoryAndData(t *testing.T) {
 func TestRejectChangedOrNewerMigrationHistory(t *testing.T) {
 	for name, change := range map[string]string{
 		"changed checksum": "UPDATE schema_migrations SET checksum='changed' WHERE version=1",
-		"newer version":    "INSERT INTO schema_migrations(version,name,checksum) VALUES(3,'future','future')",
+		"newer version":    "INSERT INTO schema_migrations(version,name,checksum) VALUES(4,'future','future')",
 	} {
 		t.Run(name, func(t *testing.T) {
 			db, _ := migrationDB(t)
@@ -315,7 +315,7 @@ func TestConcurrentMigrationRuns(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	if got := scalar(t, first, "SELECT count(*) FROM schema_migrations"); got != 2 {
+	if got := scalar(t, first, "SELECT count(*) FROM schema_migrations"); got != 3 {
 		t.Fatalf("concurrent runs recorded %d migrations", got)
 	}
 	if got := scalar(t, first, "SELECT count(*) FROM users"); got != 3 {

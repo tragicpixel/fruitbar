@@ -19,7 +19,7 @@ func Enable(w *http.ResponseWriter, url string) {
 // This gives the requestor all the information they need to make requests on the particular endpoint you are calling this function from.
 func SetPreflightHeaders(w *http.ResponseWriter, allowedMethods []string) {
 	(*w).Header().Set("Access-Control-Allow-Methods", strings.Join(allowedMethods, ", "))
-	(*w).Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Access-Control-Allow-Credentials, Access-Control-Allow-Origin")
+	(*w).Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, Access-Control-Allow-Credentials, Access-Control-Allow-Origin")
 	(*w).Header().Set("Access-Control-Expose-Headers", "Content-Range")
 }
 

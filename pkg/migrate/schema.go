@@ -25,7 +25,7 @@ func selectMigrationSchema(ctx context.Context, tx *sql.Tx) error {
 	}
 	var relation, schema, persistence string
 	err := tx.QueryRowContext(ctx, `SELECT names.name, n.nspname, c.relpersistence::text
-		FROM (VALUES ('users'), ('products'), ('orders'), ('items'), ('schema_migrations')) AS names(name)
+		FROM (VALUES ('users'), ('products'), ('orders'), ('items'), ('order_creations'), ('schema_migrations')) AS names(name)
 		JOIN pg_catalog.pg_class c ON c.oid = pg_catalog.to_regclass(names.name)
 			OR (c.relnamespace = pg_catalog.pg_my_temp_schema() AND c.relname = names.name)
 		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace

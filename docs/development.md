@@ -33,11 +33,23 @@ The budgets are defined in [service/server.go](../pkg/service/server.go) and [re
 
 These are cooperative context deadlines for database work, alongside the HTTP server's connection timeouts. They do not interrupt password hashing or replace request-body socket limits. Canceled callers stop waiting queries and in-progress transactions; repository methods use GORM's `WithContext` without changing the shared connection pool.
 
-A database deadline returns HTTP 504 with `error.kind: "timeout"`, including during authentication. It does not invalidate the session. Disconnected/canceled callers receive no attempted error body. The client keeps its draft and does not automatically retry writes. Refresh before retrying: a write might have committed before a later response read timed out, so a timeout alone does not prove that nothing was saved.
+A database deadline returns HTTP 504 with `error.kind: "timeout"`, including during authentication. It does not invalidate the session. Disconnected/canceled callers receive no attempted error body. The client keeps its draft and does not automatically retry writes. A write might have committed before its response was lost, so a timeout alone does not prove that nothing was saved. Order creation has the recovery flow below; check saved state before retrying other writes.
+
+## Retrying order creation
+
+The order editor sends a fresh UUID in `Idempotency-Key` for each new submission. After an uncertain result, such as a network failure, server error, or unusable success response, it retains the original key and payload, freezes the form, and offers **Retry original order**. Retrying recovers the original saved order or creates it if the first transaction never committed. Recovery opens the current saved record, including its latest version, so subsequent changes use the normal update/conflict flow.
+
+The pending submission lives in memory for that editor session. Leaving, reloading, or explicitly discarding it loses the browser's recovery information; check the orders list before starting another order. No write is retried automatically. A definite validation failure before any uncertain result keeps the form editable. HTML, empty, and malformed API error responses produce a service-error message instead of exposing a JSON parser error or proxy markup.
+
+API clients opt in by supplying exactly one `Idempotency-Key` header containing 1–128 ASCII letters, digits, dots, underscores, colons, or hyphens; a random UUID is recommended. The key is scoped to the authenticated account, not the selected order owner. Reuse it only for the same submission. Owner defaults are resolved before hashing, and item ordering does not affect the hash. Catalog prices and server tax configuration are excluded because they are server-derived values.
+
+The `order_creations` ledger and order/items commit in the same PostgreSQL transaction. Its unique account/key pair coordinates concurrent requests across API instances. Successful creation and replay both return HTTP 201. Changed input with an already-used key returns 409 with `error.kind: "idempotency_conflict"`; a deleted original returns 409 with `error.kind: "idempotency_unavailable"`. Customer replays still require current ownership. Requests without a key retain legacy creation behavior and are not protected against duplicates.
+
+Keys have no automatic expiry in this demo. Order deletion keeps a tombstone so an old retry cannot recreate it; deleting the actor account removes its ledger entries. Entries store a request hash and order reference, not request bodies or credentials. Browser-test cleanup removes its orders and products but intentionally leaves these tombstones. A future retention policy must define a retry window before expiring keys.
 
 ## Schema migrations
 
-Versioned SQL lives in [database/migrations](../database/migrations). `0001_initial.sql` creates and seeds an empty database. `0002_record_versions.sql` adds a version column to existing users, products, and orders, starting every record at 1 while preserving its other values and references.
+Versioned SQL lives in [database/migrations](../database/migrations). `0001_initial.sql` creates and seeds an empty database. `0002_record_versions.sql` adds a version column to existing users, products, and orders, starting every record at 1 while preserving its other values and references. `0003_order_idempotency.sql` adds the order-creation ledger without changing existing orders.
 
 Compose runs migrations before starting the APIs. To apply them explicitly:
 

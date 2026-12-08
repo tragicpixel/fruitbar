@@ -15,7 +15,7 @@ const normalizeForm = form => ({ ...form, ownerid: numericValue(form.ownerid), i
 export default function ViewEditOrder() {
   const [productId, setProductId] = useState('');
   const [quantity, setQuantity] = useState('1');
-  const editor = useRecordEditor({ singular: 'order', api, empty, decode, normalizeForm, extraDirty: productId !== '' || quantity !== '1' });
+  const editor = useRecordEditor({ singular: 'order', api, empty, decode, normalizeForm, idempotentCreate: true, extraDirty: productId !== '' || quantity !== '1' });
   const { id, token, claims, form, setForm, busy, loaded, record } = editor;
   const [catalog, setCatalog] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -78,16 +78,24 @@ export default function ViewEditOrder() {
     const saved = await editor.save({ ownerid: Number(form.ownerid), items: form.items.map(item => ({ productid: item.productid, quantity: Number(item.quantity) })), paymentinfo: { cash: form.paymentCash } });
     if (saved) { setProductId(''); setQuantity('1'); }
   }
+  function reset() {
+    const accepted = editor.reset();
+    if (accepted) { validation.clearAll(); setProductId(''); setQuantity('1'); }
+    return accepted;
+  }
   return <section>
     <Link className="back-link" to="/orders">Back to orders</Link><div className="editor-card">
     <div className="editor-heading"><span className="eyebrow">Order management</span><h2>{id ? 'View / edit order' : 'Create order'}</h2><p>A few fresh picks, ready to keep track of.</p></div>
-    <EditorStatus editor={{ ...editor, reload: () => {
+    <EditorStatus editor={{ ...editor, reset, retryCreate: async () => {
+      const saved = await editor.retryCreate();
+      if (saved) { validation.clearAll(); setProductId(''); setQuantity('1'); }
+    }, reload: () => {
       if (editor.reload()) { validation.clearAll(); setProductId(''); setQuantity('1'); }
     } }} />
     <ValidationSummary errors={validation.errors} />
     {catalogLoading && <p role="status">Loading product catalog…</p>}
     {catalogError && <p role="alert">{catalogError} <button type="button" onClick={() => setCatalogRevision(value => value + 1)}>Retry catalog</button></p>}
-    <form noValidate onSubmit={submit}><fieldset disabled={busy || !loaded}>
+    <form noValidate onSubmit={submit}><fieldset disabled={busy || !loaded || Boolean(editor.pendingCreate)}>
       <div className="order-grid"><div>
       <h3>Items</h3>
       {!form.items.length && <div className="empty-state"><p>No items yet. Choose a product below.</p></div>}
@@ -129,9 +137,7 @@ export default function ViewEditOrder() {
       {record && <><p className="summary-price"><span>Saved total</span><strong>{money(record.total)}</strong></p><p className="field-help">Includes {money(record.tax)} tax.</p></>}</div>
       </aside></div>
       <div className="form-actions"><button className="button button-primary" type="submit" disabled={editor.conflict}>{id ? 'Update order' : 'Create order'}</button>
-        <button type="button" onClick={() => {
-          if (editor.reset()) { validation.clearAll(); setProductId(''); setQuantity('1'); }
-        }}>Reset changes</button>
+        <button type="button" onClick={reset}>Reset changes</button>
         {id && <button type="button" className="danger" disabled={editor.conflict} onClick={editor.remove}>Delete order</button>}
       </div>
     </fieldset></form>

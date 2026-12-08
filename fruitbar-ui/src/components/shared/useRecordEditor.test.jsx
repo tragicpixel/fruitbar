@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { createMemoryRouter, Route, RouterProvider, Routes } from 'react-router-dom';
-import { AuthProvider } from '../App/useToken';
+import useToken, { AuthProvider } from '../App/useToken';
 import useRecordEditor from './useRecordEditor';
 import { UnsavedChangesProvider } from './UnsavedChanges';
 
@@ -10,7 +10,7 @@ const empty = () => ({ name: '' });
 const decode = record => ({ name: record.name });
 const initial = { ID: 7, version: 1, name: 'Apple' };
 const routers = [];
-function setup(updateError, { path = '/product?id=7', initialEntries = [path], initialIndex, extraDirty = false, normalizeForm, decodeForm = decode } = {}) {
+function setup(updateError, { path = '/product?id=7', initialEntries = [path], initialIndex, extraDirty = false, normalizeForm, decodeForm = decode, idempotentCreate = false } = {}) {
   const api = {
     read: vi.fn().mockResolvedValue({ data: [initial] }),
     create: vi.fn().mockResolvedValue({ data: [initial] }),
@@ -19,10 +19,12 @@ function setup(updateError, { path = '/product?id=7', initialEntries = [path], i
   };
   let current;
   let setExtraDirty;
+  let setToken;
   function Editor() {
+    setToken = useToken().setToken;
     const [additionalDirty, setAdditionalDirty] = useState(extraDirty);
     setExtraDirty = setAdditionalDirty;
-    current = useRecordEditor({ singular: 'product', api, empty, decode: decodeForm, extraDirty: additionalDirty, normalizeForm });
+    current = useRecordEditor({ singular: 'product', api, empty, decode: decodeForm, extraDirty: additionalDirty, normalizeForm, idempotentCreate });
     return null;
   }
   const router = createMemoryRouter([{
@@ -34,7 +36,7 @@ function setup(updateError, { path = '/product?id=7', initialEntries = [path], i
   }], { initialEntries, initialIndex });
   routers.push(router);
   render(<RouterProvider router={router} />);
-  return { result: { get current() { return current; } }, api, router, setExtraDirty: value => setExtraDirty(value) };
+  return { result: { get current() { return current; } }, api, router, setExtraDirty: value => setExtraDirty(value), setToken: value => setToken(value) };
 }
 beforeEach(() => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -237,4 +239,112 @@ it('keeps failed writes dirty and successful deletion needs only its deletion co
   expect(router.state.location.pathname).toBe('/products');
   expect(window.confirm).toHaveBeenCalledTimes(1);
   expect(window.confirm).toHaveBeenCalledWith('Delete product 7? This cannot be undone.');
+});
+
+it('retries an uncertain create with its original key and copied payload even if the draft changes', async () => {
+  const { result, api, router } = setup(undefined, { path: '/product', idempotentCreate: true });
+  const latest = { ...initial, version: 3, name: 'Current saved record' };
+  api.create.mockRejectedValueOnce(new TypeError('Connection lost.')).mockResolvedValueOnce({ data: [latest] });
+  api.read.mockResolvedValue({ data: [latest] });
+  const draft = { name: 'Original draft', items: [{ quantity: 2 }] };
+  act(() => result.current.setForm(draft));
+  await act(() => result.current.save(draft));
+  expect(api.create).toHaveBeenCalledOnce();
+  const key = api.create.mock.calls[0][2].idempotencyKey;
+  expect(key).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(result.current.pendingCreate).toBeTruthy();
+  expect(result.current.dirty).toBe(true);
+  draft.items[0].quantity = 99;
+  act(() => result.current.setForm({ name: 'Changed draft' }));
+  await act(() => result.current.save(result.current.form));
+  expect(api.create).toHaveBeenCalledOnce();
+  expect(result.current.error).toContain('Retry original order');
+  await act(() => result.current.retryCreate());
+  expect(api.create.mock.calls[1]).toEqual([expect.any(String), { name: 'Original draft', items: [{ quantity: 2 }] }, { idempotencyKey: key }]);
+  expect(router.state.location.search).toBe('?id=7');
+  expect(result.current.record).toEqual(latest);
+  expect(result.current.form.name).toBe(latest.name);
+  expect(result.current.pendingCreate).toBeNull();
+  expect(result.current.dirty).toBe(false);
+  expect(window.confirm).not.toHaveBeenCalled();
+});
+
+it('blocks two submissions before React commits the busy state', async () => {
+  const { result, api } = setup(undefined, { path: '/product', idempotentCreate: true });
+  let resolve;
+  api.create.mockReturnValue(new Promise(done => { resolve = done; }));
+  let first;
+  await act(async () => {
+    first = result.current.save({ name: 'Apple' });
+    await result.current.save({ name: 'Apple' });
+  });
+  expect(api.create).toHaveBeenCalledOnce();
+  await act(async () => { resolve({ data: [initial] }); await first; });
+  expect(result.current.pendingCreate).toBeNull();
+});
+
+it.each([{ data: [] }, { data: null }, { data: [{ ID: 7 }] }, { data: [{ ID: 'invalid', version: 1 }] }])('retains an uncertain request after an invalid success envelope %j', async response => {
+  const { result, api, router } = setup(undefined, { path: '/product', idempotentCreate: true });
+  api.create.mockResolvedValueOnce(response).mockResolvedValueOnce({ data: [initial] });
+  await act(() => result.current.save({ name: 'Apple' }));
+  const key = api.create.mock.calls[0][2].idempotencyKey;
+  expect(result.current.pendingCreate).toBeTruthy();
+  expect(router.state.location.search).toBe('');
+  expect(result.current.message).toBe('');
+  await act(() => result.current.retryCreate());
+  expect(api.create.mock.calls[1][2].idempotencyKey).toBe(key);
+  expect(result.current.record).toEqual(initial);
+});
+
+it.each(['idempotency_conflict', 'idempotency_unavailable'])('keeps recovery after %s until the user explicitly discards it', async kind => {
+  const { result, api } = setup(undefined, { path: '/product', idempotentCreate: true });
+  api.create.mockRejectedValueOnce(new Error('Connection lost.'))
+    .mockRejectedValueOnce(Object.assign(new Error('Review the original order before creating another.'), { status: 409, kind }))
+    .mockRejectedValueOnce(new Error('Connection lost again.'));
+  await act(() => result.current.save({ name: 'Apple' }));
+  const originalKey = api.create.mock.calls[0][2].idempotencyKey;
+  await act(() => result.current.retryCreate());
+  expect(result.current.conflict).toBe(false);
+  expect(result.current.pendingCreate).toBeTruthy();
+  expect(result.current.error).toBe('Review the original order before creating another.');
+  window.confirm.mockReturnValue(false);
+  act(() => expect(result.current.reset()).toBe(false));
+  expect(result.current.pendingCreate).toBeTruthy();
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('duplicate'));
+  window.confirm.mockReturnValue(true);
+  act(() => expect(result.current.reset()).toBe(true));
+  expect(result.current.pendingCreate).toBeNull();
+  await act(() => result.current.save({ name: 'New order' }));
+  expect(api.create.mock.calls[2][2].idempotencyKey).not.toBe(originalKey);
+});
+
+it('lets a definite initial validation rejection be corrected without freezing the form', async () => {
+  const { result, api } = setup(undefined, { path: '/product', idempotentCreate: true });
+  api.create.mockRejectedValueOnce(Object.assign(new Error('Invalid owner.'), { status: 400 }))
+    .mockResolvedValueOnce({ data: [initial] });
+  await act(() => result.current.save({ name: 'First' }));
+  expect(result.current.pendingCreate).toBeNull();
+  const rejectedKey = api.create.mock.calls[0][2].idempotencyKey;
+  await act(() => result.current.save({ name: 'Corrected' }));
+  expect(api.create.mock.calls[1][1]).toEqual({ name: 'Corrected' });
+  expect(api.create.mock.calls[1][2].idempotencyKey).not.toBe(rejectedKey);
+});
+
+it('does not reuse a pending create across account changes or a new route visit', async () => {
+  const { result, api, router, setToken } = setup(undefined, { path: '/product', idempotentCreate: true });
+  api.create.mockRejectedValue(new Error('Connection lost.'));
+  await act(() => result.current.save({ name: 'First account' }));
+  const firstKey = api.create.mock.calls[0][2].idempotencyKey;
+  const token = `header.${btoa(JSON.stringify({ UserID: 2, UserRole: 'admin' }))}.signature`;
+  act(() => setToken(token));
+  await waitFor(() => expect(result.current.pendingCreate).toBeNull());
+  await act(() => result.current.save({ name: 'Second account' }));
+  const secondKey = api.create.mock.calls[1][2].idempotencyKey;
+  expect(secondKey).not.toBe(firstKey);
+  expect(api.create.mock.calls[1][0]).toBe(token);
+  await act(() => router.navigate('/products'));
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('order may already exist'));
+  await act(() => router.navigate('/product'));
+  await act(() => result.current.save({ name: 'New visit' }));
+  expect(api.create.mock.calls[2][2].idempotencyKey).not.toBe(secondKey);
 });

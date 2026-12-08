@@ -34,7 +34,7 @@ func Open(t *testing.T) *gorm.DB {
 		}
 	})
 	db := openConnection(t, schema)
-	if err := db.WithContext(ctx).AutoMigrate(&models.User{}, &models.Product{}, &models.Order{}, &models.Item{}); err != nil {
+	if err := db.WithContext(ctx).AutoMigrate(&models.User{}, &models.Product{}, &models.Order{}, &models.Item{}, &models.OrderCreation{}); err != nil {
 		t.Fatal(err)
 	}
 	return db

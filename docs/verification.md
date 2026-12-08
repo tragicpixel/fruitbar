@@ -4,6 +4,15 @@ These notes record local verification at specific stages of development. Counts 
 
 For reproducible commands and prerequisites, see the [development guide](development.md#tests-and-builds). The [CI workflow](../.github/workflows/ci.yml) defines automated verification.
 
+## December 8, 2026: idempotent order creation and service errors
+
+- Go vet and the full Go suite passed with PostgreSQL, race detection, and coverage reporting.
+- PostgreSQL regressions verified concurrent retries produce one order, changed payloads conflict, accounts have separate key scopes, canceled/failed writes release their keys, and deleted orders cannot be recreated by replay. Replays return the current saved revision and respect current customer ownership.
+- Migration tests covered fresh setup and the version-2 upgrade. The local demo's four existing table counts and data checksums matched before and after applying migration 0003.
+- All 95 frontend tests and the production build passed, including retained request keys/payloads, double-submission protection, uncertain-result recovery, explicit discard, and malformed/non-JSON responses.
+- The rebuilt local Docker demo passed all 49 HTTP smoke checks and all 16 Chromium tests. Browser tests committed an order, dropped its response, retried with the same key, and independently found exactly one order. HTML 502/503 cases preserved the draft and recovered after a manual retry.
+- Smoke and browser fixtures removed their temporary business records. Browser-created idempotency tombstones remain intentionally so previously used keys cannot recreate deleted orders.
+
 ## December 8, 2026: request cancellation and database deadlines
 
 - Go vet and the full Go suite passed with PostgreSQL, race detection, and coverage reporting.

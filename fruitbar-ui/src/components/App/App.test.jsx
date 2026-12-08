@@ -128,6 +128,94 @@ it('creates an order without an id, combines duplicate products, and sends the o
   await waitFor(() => expect(screen.getByRole('button', { name: 'Update order' })).toBeEnabled());
 });
 
+it('freezes an uncertain order and recovers current saved details with the original request key and payload', async () => {
+  const banana = { ...product, ID: 9, name: 'Banana', symbol: '🍌' };
+  let saved = order;
+  let creates = 0;
+  start('/order', (url, options) => {
+    if (url.pathname === '/api/products') return response({ data: [product, banana] });
+    if (options.method === 'POST') {
+      creates++;
+      if (creates === 1) {
+        saved = { ...order, ...JSON.parse(options.body) };
+        throw new TypeError('Connection lost after saving.');
+      }
+      saved = { ...saved, version: 2, items: [{ productid: 7, quantity: 5, unitprice: 1.25 }], subtotal: 6.25, tax: .31, total: 6.56 };
+      return response({ data: [saved] }, 201);
+    }
+    return response({ data: [saved] });
+  });
+  await screen.findByRole('option', { name: '🍎 Apple' });
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '7' } });
+  fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: '2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '9' } });
+  fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: '4' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create order' }));
+  const retry = await screen.findByRole('button', { name: 'Retry original order' });
+  expect(screen.getByRole('alert')).toHaveTextContent('Connection lost after saving.');
+  expect(screen.getByLabelText('Quantity for Apple')).toBeDisabled();
+  expect(screen.getByLabelText('Product')).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Create order' })).toBeDisabled();
+  expect(requests('POST')).toHaveLength(1);
+  const original = requests('POST')[0][1];
+  expect(original.headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(JSON.parse(original.body).items).toEqual([{ productid: 7, quantity: 2 }]);
+  fireEvent.click(retry);
+  await screen.findByText('Recovered order 8. Review its current saved details before editing.');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Update order' })).toBeEnabled());
+  expect(requests('POST')).toHaveLength(2);
+  expect(requests('POST')[1][1].headers['Idempotency-Key']).toBe(original.headers['Idempotency-Key']);
+  expect(requests('POST')[1][1].body).toBe(original.body);
+  expect(screen.getByLabelText('Quantity for Apple')).toHaveValue(5);
+  expect(screen.getByLabelText('Product')).toHaveValue('');
+  expect(screen.getByLabelText('Quantity to add')).toHaveValue('1');
+  expect(screen.queryByRole('button', { name: 'Retry original order' })).not.toBeInTheDocument();
+});
+
+it('keeps an unavailable pending order protected until explicit discard clears the whole draft', async () => {
+  const banana = { ...product, ID: 9, name: 'Banana', symbol: '🍌' };
+  let creates = 0;
+  start('/order', (url, options) => {
+    if (url.pathname === '/api/products') return response({ data: [product, banana] });
+    if (options.method === 'POST') {
+      creates++;
+      if (creates === 1) return response({ data: [] }, 201);
+      if (creates === 2) return response({ error: { message: 'The original order was deleted. Review orders before creating another.', kind: 'idempotency_unavailable' } }, 409);
+      return response({ data: [order] }, 201);
+    }
+    return response({ data: [order] });
+  });
+  await screen.findByRole('option', { name: '🍎 Apple' });
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '9' } });
+  fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: '4' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create order' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry original order' }));
+  await screen.findByText('The original order was deleted. Review orders before creating another.');
+  expect(screen.queryByRole('button', { name: 'Reload latest' })).not.toBeInTheDocument();
+  window.confirm.mockReturnValue(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Discard pending order' }));
+  expect(screen.getByLabelText('Product')).toHaveValue('9');
+  expect(screen.getByLabelText('Quantity to add')).toHaveValue('4');
+  expect(screen.getByLabelText('Product')).toBeDisabled();
+  expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('could create a duplicate'));
+  const originalKey = requests('POST')[0][1].headers['Idempotency-Key'];
+  window.confirm.mockReturnValue(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Discard pending order' }));
+  expect(screen.getByLabelText('Product')).toHaveValue('');
+  expect(screen.getByLabelText('Quantity to add')).toHaveValue('1');
+  expect(screen.queryByLabelText('Quantity for Apple')).not.toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Create order' })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create order' }));
+  await screen.findByText('Successfully created order 8.');
+  expect(requests('POST')[2][1].headers['Idempotency-Key']).not.toBe(originalKey);
+});
+
 it('uses Enter to add an order item and confirms discarding an unsubmitted add-item draft when saving', async () => {
   let saved = order;
   start('/order', (url, options) => {

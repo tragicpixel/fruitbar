@@ -89,6 +89,16 @@ func (h *Order) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	switch {
+	case errors.Is(err, repository.ErrIdempotencyConflict):
+		json.WriteResponse(w, http.StatusConflict, json.Response{Error: &json.ErrorResponse{
+			Code: http.StatusConflict, Kind: "idempotency_conflict",
+			Message: "This submission was already used for a different order. Retry the original order before starting another one.",
+		}})
+	case errors.Is(err, repository.ErrIdempotencyUnavailable):
+		json.WriteResponse(w, http.StatusConflict, json.Response{Error: &json.ErrorResponse{
+			Code: http.StatusConflict, Kind: "idempotency_unavailable",
+			Message: "The order from this submission is no longer available. Check the orders list before starting a new order.",
+		}})
 	case errors.Is(err, repository.ErrConflict):
 		json.WriteEditConflict(w)
 	case errors.Is(err, gorm.ErrRecordNotFound):
@@ -101,9 +111,15 @@ func (h *Order) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		json.WriteErrorResponse(w, http.StatusInternalServerError, internalServerErrMsg, err.Error())
 	}
 }
+
 func (h *Order) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	client := h.client(w, r)
 	if client == nil {
+		return
+	}
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) > 1 || (len(keys) == 1 && !repository.ValidIdempotencyKey(keys[0])) {
+		json.WriteErrorResponse(w, http.StatusBadRequest, "Idempotency-Key must be one value containing 1 to 128 letters, numbers, dots, underscores, colons, or hyphens.")
 		return
 	}
 	var input orderInput
@@ -126,6 +142,15 @@ func (h *Order) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	if client.UserRole == roles.Customer && order.OwnerID != client.UserID {
 		json.WriteErrorResponse(w, http.StatusForbidden, forbiddenCreateOrderErrMsg)
+		return
+	}
+	if len(keys) == 1 {
+		saved, err := h.repo.CreateIdempotent(r.Context(), &order, client.UserID, keys[0], client.UserRole == roles.Customer)
+		if err != nil {
+			h.writeError(w, r, err)
+			return
+		}
+		json.WriteResponse(w, http.StatusCreated, json.Response{Data: []*models.Order{saved}})
 		return
 	}
 	if _, _, err := h.repo.Create(r.Context(), &order); err != nil {

@@ -109,7 +109,7 @@ func TestRejectFruitbarRelationsInFallbackSchema(t *testing.T) {
 				t.Error("search_path rejection changed the original rows or sequences")
 			}
 			if state == "versioned" {
-				if got := scalar(t, db, "SELECT count(*) FROM schema_migrations"); got != 2 {
+				if got := scalar(t, db, "SELECT count(*) FROM schema_migrations"); got != 3 {
 					t.Errorf("changed original migration history: got %d versions", got)
 				}
 			} else {
@@ -145,12 +145,12 @@ func TestRejectFallbackHistoryBeforeCreatingLocalLedger(t *testing.T) {
 }
 
 func TestRejectTemporaryFruitbarShadows(t *testing.T) {
-	for _, relation := range []string{"products", "schema_migrations"} {
+	for _, relation := range []string{"products", "schema_migrations", "order_creations"} {
 		t.Run(relation, func(t *testing.T) {
 			db := legacyDB(t)
 			before := snapshot(t, db)
-			if relation == "products" {
-				execSQL(t, db, "CREATE TEMP TABLE products(id BIGINT)")
+			if relation != "schema_migrations" {
+				execSQL(t, db, "CREATE TEMP TABLE "+relation+"(id BIGINT)")
 			} else {
 				execSQL(t, db, `CREATE TEMP TABLE schema_migrations(
 					version BIGINT PRIMARY KEY, name TEXT, checksum TEXT, applied_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP)`)

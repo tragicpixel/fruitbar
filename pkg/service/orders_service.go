@@ -173,6 +173,9 @@ func setupOrdersServiceDB(db *driver.DB, init bool) error {
 		log.Error(msg)
 		return errors.New(msg)
 	}
+	if err := pgdriver.SetupTables(db, &models.OrderCreation{}, init); err != nil {
+		return fmt.Errorf("failed to set up the order creation ledger: %w", err)
+	}
 	log.Info("Successfully set up the database for the orders service")
 	return nil
 }

@@ -10,9 +10,10 @@ export function UnsavedChangesProvider({ children }) {
     drafts.current.add(draft);
     return () => drafts.current.delete(draft);
   }, []);
-  const hasChanges = useCallback(() => [...drafts.current].some(draft => draft.current), []);
+  const hasChanges = useCallback(() => [...drafts.current].some(draft => draft.current.dirty), []);
   const confirmDiscard = useCallback((message = leaveMessage) => {
-    return !hasChanges() || window.confirm(message);
+    const warnings = [...drafts.current].filter(draft => draft.current.dirty && draft.current.warning).map(draft => draft.current.warning);
+    return !hasChanges() || window.confirm([message, ...warnings].join('\n\n'));
   }, [hasChanges]);
   const shouldBlock = useCallback(({ currentLocation, nextLocation }) => {
     const changesPage = currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search;
@@ -42,13 +43,13 @@ export function useDiscardConfirmation() {
   return context.confirmDiscard;
 }
 
-export function useUnsavedChanges(dirty) {
+export function useUnsavedChanges(dirty, warning = '') {
   const context = useContext(UnsavedChangesContext);
   if (!context) throw new Error('Unsaved changes protection requires UnsavedChangesProvider.');
-  const draft = useRef(dirty);
-  useLayoutEffect(() => { draft.current = dirty; });
+  const draft = useRef({ dirty, warning });
+  useLayoutEffect(() => { draft.current = { dirty, warning }; });
   useLayoutEffect(() => context.register(draft), [context.register]);
   // A completed write may navigate before React commits its clean form state.
-  const markClean = useCallback(() => { draft.current = false; }, []);
+  const markClean = useCallback(() => { draft.current = { dirty: false, warning: '' }; }, []);
   return { confirmDiscard: context.confirmDiscard, markClean };
 }

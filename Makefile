@@ -1,4 +1,4 @@
-.PHONY: setup test test-go test-ui build run stop
+.PHONY: setup test test-go test-ui test-e2e build run stop
 NPM := npm
 ifeq ($(OS),Windows_NT)
 NPM := npm.cmd
@@ -16,6 +16,9 @@ test-go:
 
 test-ui:
 	cd fruitbar-ui && $(NPM) test
+
+test-e2e:
+	cd fruitbar-ui && $(NPM) run test:e2e
 
 build:
 	go build -mod=mod ./cmd/...

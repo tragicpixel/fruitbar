@@ -3,6 +3,8 @@ vendor
 fruitbar-ui/node_modules
 fruitbar-ui/build
 fruitbar-ui/dist
+fruitbar-ui/playwright-report
+fruitbar-ui/test-results
 *.log
 *.exe
 .env

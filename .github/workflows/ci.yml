@@ -45,6 +45,22 @@ jobs:
           curl --fail http://localhost:3000/api/users/health
           curl --fail http://localhost:3000/api/products/health
           node scripts/smoke-test.mjs
+      - name: Install Chromium for browser tests
+        run: npx playwright install --with-deps chromium
+        working-directory: fruitbar-ui
+      - name: Run the complete CRUD browser journey
+        run: npm run test:e2e
+        working-directory: fruitbar-ui
+      - name: Browser test report
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: browser-test-report
+          path: |
+            fruitbar-ui/playwright-report/
+            fruitbar-ui/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Container logs
         if: failure()
         run: docker compose logs

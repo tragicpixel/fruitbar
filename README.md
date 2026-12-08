@@ -81,13 +81,13 @@ go test -mod=mod ./...
 
 Without that variable, database tests are explicitly skipped. Unit tests still run. Tests cover authorization, invalid requests, JWT validation, password handling, zero-value updates, transactional rollback, pricing, pagination, and browser CRUD interactions.
 
-[GitHub Actions](.github/workflows/ci.yml) runs Go vet/tests with PostgreSQL, frontend tests/build, and a fresh Compose startup with HTTP health, CRUD smoke checks, and the Chromium journey below. The browser report and screenshots are retained for seven days. No coverage percentage or successful remote CI run is claimed here.
+[GitHub Actions](.github/workflows/ci.yml) runs Go vet/tests with PostgreSQL, frontend tests/build, and a fresh Compose startup with HTTP health, CRUD smoke checks, and the Chromium tests below. The browser report and screenshots are retained for seven days. No coverage percentage or successful remote CI run is claimed here.
 
 With the Compose stack running, `node scripts/smoke-test.mjs` checks the packaged app through nginx: seeded logins, CRUD persistence, totals, permissions, and protected references. It creates uniquely named test records and deletes only those records afterward. It requires the documented demo accounts. Set `FRUITBAR_SMOKE_BASE_URL` to test a different local address.
 
-### Complete browser journey
+### Browser tests
 
-With the Docker demo running, install the browser test dependencies and run the single Chromium test:
+With the Docker demo running, install the browser test dependencies and run the three Chromium tests:
 
 ```sh
 cd fruitbar-ui
@@ -96,13 +96,15 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The test logs in through the UI, creates a uniquely named product, creates and edits an order, reloads both records to verify persistence and totals, deletes the order and product through the UI, and logs out. Cleanup after failures targets only IDs created by that run. It uses the documented admin demo account and the real APIs and database, with no mocked requests.
+The CRUD journey logs in through the UI, creates a uniquely named product, creates and edits an order, reloads both records to verify persistence and totals, deletes the order and product through the UI, and logs out. It uses the documented admin demo account and the real APIs and database, with no mocked requests.
 
-The default target is `http://127.0.0.1:3000`; set `FRUITBAR_E2E_BASE_URL` to use another demo instance. `make test-e2e` runs the same test once dependencies are installed. Unit tests remain separate under `npm test`.
+Two cleanup regressions let a product or order POST commit to the real database, then drop its response before the browser receives it. An independent check verifies that teardown removes those records and preserves similarly named products and unrelated orders. Cleanup records creation requests before waiting for their responses; missing IDs are recovered using the exact unique product name or the order's owner and run-specific product. Recovery and deletion are bounded, and unresolved writes fail the test instead of silently passing cleanup.
+
+The default target is `http://127.0.0.1:3000`; set `FRUITBAR_E2E_BASE_URL` to use another demo instance. `make test-e2e` runs the same suite once dependencies are installed. Unit tests remain separate under `npm test`.
 
 Open the local report with `npx playwright show-report` from `fruitbar-ui`. Reports and screenshots are generated in ignored `playwright-report/` and `test-results/` directories. The setup follows the [Playwright CI guide](https://playwright.dev/docs/ci).
 
-Local Docker verification on December 8, 2026 passed: all five images built and containers became healthy, and the smoke test passed 45 HTTP checks, including search, filtering, sorting, and pagination. The APIs reported 503 while PostgreSQL was stopped and recovered to 200 after restart. A disposable record survived `docker compose down` followed by `docker compose up`; all test records were removed afterward. Browser checks confirmed login, direct order-link reload, and logout with no console errors. After rebuilding with the search-validation and Unicode fixes, 12 targeted search checks and a real Unicode-account login/reload passed. The complete Chromium CRUD journey also passed, including a separate deliberate-failure check that verified cleanup of its product and order.
+Local Docker verification on December 8, 2026 passed: all five images built and containers became healthy, and the smoke test passed 45 HTTP checks, including search, filtering, sorting, and pagination. The APIs reported 503 while PostgreSQL was stopped and recovered to 200 after restart. A disposable record survived `docker compose down` followed by `docker compose up`; all test records were removed afterward. Browser checks confirmed login, direct order-link reload, and logout with no console errors. After rebuilding with the search-validation and Unicode fixes, 12 targeted search checks and a real Unicode-account login/reload passed. The complete Chromium CRUD journey also passed, including a separate deliberate-failure check that verified cleanup of its product and order. Both dropped-response regressions failed against the original cleanup and passed after the fix; the full three-test browser suite passed against Docker.
 
 ## API and design
 

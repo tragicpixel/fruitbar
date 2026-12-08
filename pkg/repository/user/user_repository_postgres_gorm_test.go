@@ -68,13 +68,13 @@ func TestDuplicateUserNamesAndOwnedOrders(t *testing.T) {
 	if err := db.Create(&order).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Delete(context.Background(), owner.ID); !errors.Is(err, ErrUserHasOrders) {
+	if err := repo.Delete(context.Background(), owner.ID, owner.Version); !errors.Is(err, ErrUserHasOrders) {
 		t.Fatalf("owned orders not protected: %v", err)
 	}
 	if _, err := repo.GetByID(context.Background(), owner.ID); err != nil {
 		t.Fatalf("protected owner was removed: %v", err)
 	}
-	if err := repo.Delete(context.Background(), other.ID); err != nil {
+	if err := repo.Delete(context.Background(), other.ID, other.Version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repo.GetByID(context.Background(), other.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -91,7 +91,7 @@ func TestUserPaginationReturnsNearestRowsInStableOrder(t *testing.T) {
 	if err := db.Create(&users).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Delete(context.Background(), users[1].ID); err != nil {
+	if err := repo.Delete(context.Background(), users[1].ID, users[1].Version); err != nil {
 		t.Fatal(err)
 	}
 	page, err := repo.Fetch(context.Background(), &repository.PageSeekOptions{Direction: repository.SeekDirectionBefore, StartId: users[4].ID, RecordLimit: 2})

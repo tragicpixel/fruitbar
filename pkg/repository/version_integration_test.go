@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/tragicpixel/fruitbar/pkg/models"
@@ -96,6 +97,39 @@ func TestStaleEditsPreserveProductsUsersAndOrderItems(t *testing.T) {
 	var itemCount int64
 	if err := db.Model(&models.Item{}).Where("order_id = ?", o.ID).Count(&itemCount).Error; err != nil || itemCount != 1 {
 		t.Fatalf("stale update left extra items: %d, %v", itemCount, err)
+	}
+	for resource, remove := range map[string]func() error{
+		"product": func() error { return products.Delete(context.Background(), p.ID, staleProduct.Version) },
+		"user":    func() error { return users.Delete(context.Background(), u.ID, staleUser.Version) },
+		"order":   func() error { return orders.Delete(context.Background(), o.ID, staleOrder.Version, u.ID) },
+	} {
+		if err := remove(); !errors.Is(err, repository.ErrConflict) {
+			t.Fatalf("stale %s deletion: %v", resource, err)
+		}
+	}
+	afterProduct, err := products.GetByID(context.Background(), p.ID)
+	if err != nil || !reflect.DeepEqual(afterProduct, savedProduct) {
+		t.Fatalf("stale delete changed product: %v", err)
+	}
+	afterUser, err := users.GetByID(context.Background(), u.ID)
+	if err != nil || !reflect.DeepEqual(afterUser, savedUser) {
+		t.Fatalf("stale delete changed account or password: %v", err)
+	}
+	afterOrder, err := orders.GetByID(context.Background(), o.ID)
+	if err != nil || !reflect.DeepEqual(afterOrder, savedOrder) {
+		t.Fatalf("stale delete changed order or items: %v", err)
+	}
+	for _, remove := range []func() error{
+		func() error { return orders.Delete(context.Background(), o.ID, savedOrder.Version, u.ID) },
+		func() error { return products.Delete(context.Background(), p.ID, savedProduct.Version) },
+		func() error { return users.Delete(context.Background(), u.ID, savedUser.Version) },
+	} {
+		if err := remove(); err != nil {
+			t.Fatalf("delete after reloading current version: %v", err)
+		}
+	}
+	if err := db.Model(&models.Item{}).Where("order_id = ?", o.ID).Count(&itemCount).Error; err != nil || itemCount != 0 {
+		t.Fatalf("successful deletion left orphan items: %d, %v", itemCount, err)
 	}
 }
 

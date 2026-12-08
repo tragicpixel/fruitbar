@@ -161,7 +161,12 @@ func (h *Product) DeleteProduct(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, http.StatusBadRequest, "id must be greater than zero")
 		return
 	}
-	if err := h.repo.Delete(r.Context(), id); err != nil {
+	version, err := deleteVersion(r)
+	if err != nil {
+		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.repo.Delete(r.Context(), id, version); err != nil {
 		h.writeError(w, r, err)
 		return
 	}

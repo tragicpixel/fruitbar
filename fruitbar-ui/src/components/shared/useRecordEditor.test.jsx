@@ -109,6 +109,85 @@ it('refuses an update when the loaded record has no safe version', async () => {
   expect(result.current.conflict).toBe(true);
 });
 
+it.each([undefined, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1'])('refuses deletion with an unusable loaded version: %s', async version => {
+  const { result, api } = setup();
+  await waitFor(() => expect(result.current.loaded).toBe(true));
+  api.read.mockResolvedValue({ data: [{ ...initial, version, name: 'Invalid version' }] });
+  act(() => result.current.reload());
+  await waitFor(() => expect(result.current.form.name).toBe('Invalid version'));
+  await act(() => result.current.remove());
+  expect(api.remove).not.toHaveBeenCalled();
+  expect(window.confirm).not.toHaveBeenCalled();
+  expect(result.current.error).toBe('The record has no usable version. Reload before deleting.');
+  expect(result.current.conflict).toBe(true);
+});
+
+it('keeps a stale-delete conflict through reset and uses the reloaded version only after review', async () => {
+  const { result, api, router } = setup();
+  await waitFor(() => expect(result.current.loaded).toBe(true));
+  act(() => result.current.setForm({ name: 'Unsaved draft' }));
+  api.remove.mockRejectedValueOnce(Object.assign(new Error('Reload before deleting.'), { status: 409, kind: 'edit_conflict' }));
+  await act(() => result.current.remove());
+  expect(api.remove).toHaveBeenLastCalledWith(expect.any(String), '7', 1);
+  expect(result.current.conflict).toBe(true);
+  expect(result.current.form.name).toBe('Unsaved draft');
+  expect(result.current.record).toEqual(initial);
+  expect(result.current.dirty).toBe(true);
+  expect(router.state.location.search).toBe('?id=7');
+  await act(() => result.current.remove());
+  expect(api.remove).toHaveBeenCalledOnce();
+
+  act(() => result.current.reset());
+  expect(result.current.form.name).toBe(initial.name);
+  expect(result.current.conflict).toBe(true);
+  await act(async () => {
+    await result.current.save(result.current.form);
+    await result.current.remove();
+  });
+  expect(api.update).not.toHaveBeenCalled();
+  expect(api.remove).toHaveBeenCalledOnce();
+
+  api.read.mockResolvedValue({ data: [{ ...initial, version: 2, name: 'Latest saved apple' }] });
+  act(() => result.current.reload());
+  await waitFor(() => expect(result.current.record?.version).toBe(2));
+  expect(result.current.form.name).toBe('Latest saved apple');
+  expect(result.current.conflict).toBe(false);
+  await act(() => result.current.remove());
+  expect(api.remove).toHaveBeenLastCalledWith(expect.any(String), '7', 2);
+  expect(router.state.location.pathname).toBe('/products');
+});
+
+it('keeps other deletion failures retryable without losing the draft', async () => {
+  const { result, api, router } = setup();
+  await waitFor(() => expect(result.current.loaded).toBe(true));
+  act(() => result.current.setForm({ name: 'Unsaved draft' }));
+  api.remove.mockRejectedValueOnce(Object.assign(new Error('Product is referenced by an order.'), { status: 409 }));
+  await act(() => result.current.remove());
+  expect(result.current.conflict).toBe(false);
+  expect(result.current.error).toBe('Product is referenced by an order.');
+  expect(result.current.form.name).toBe('Unsaved draft');
+  expect(result.current.dirty).toBe(true);
+  expect(router.state.location.pathname).toBe('/product');
+  await act(() => result.current.remove());
+  expect(api.remove).toHaveBeenCalledTimes(2);
+  expect(router.state.location.pathname).toBe('/products');
+});
+
+it('blocks duplicate deletions before React commits the busy state', async () => {
+  const { result, api } = setup();
+  await waitFor(() => expect(result.current.loaded).toBe(true));
+  let resolve;
+  api.remove.mockReturnValue(new Promise(done => { resolve = done; }));
+  let first;
+  await act(async () => {
+    first = result.current.remove();
+    await result.current.remove();
+  });
+  expect(api.remove).toHaveBeenCalledOnce();
+  expect(window.confirm).toHaveBeenCalledOnce();
+  await act(async () => { resolve(); await first; });
+});
+
 it('does not prompt for clean drafts, reverted values, or hash-only navigation', async () => {
   const { result, router } = setup();
   await waitFor(() => expect(result.current.loaded).toBe(true));

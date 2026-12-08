@@ -133,6 +133,6 @@ func WriteErrorResponse(w http.ResponseWriter, status int, errMsg string, logMsg
 
 func WriteEditConflict(w http.ResponseWriter) {
 	WriteResponse(w, http.StatusConflict, Response{Error: &ErrorResponse{
-		Code: http.StatusConflict, Kind: "edit_conflict", Message: "This record changed since you loaded it. Reload the latest version before saving.",
+		Code: http.StatusConflict, Kind: "edit_conflict", Message: "This record changed since you loaded it. Reload the latest version before saving or deleting.",
 	}})
 }

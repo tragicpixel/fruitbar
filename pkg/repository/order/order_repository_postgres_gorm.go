@@ -234,10 +234,13 @@ func (r *PostgresOrderRepo) Update(ctx context.Context, o *models.Order, fields 
 	}
 	return &updated, nil
 }
-func (r *PostgresOrderRepo) Delete(ctx context.Context, id uint, ownerID ...uint) (err error) {
+func (r *PostgresOrderRepo) Delete(ctx context.Context, id uint, version int64, ownerID ...uint) (err error) {
 	ctx, cancel := repository.DatabaseContext(ctx)
 	defer cancel()
 	defer func() { err = repository.ContextError(ctx, err) }()
+	if err := models.ValidateVersion(version); err != nil {
+		return err
+	}
 	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var o models.Order
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&o, id).Error; err != nil {
@@ -245,6 +248,9 @@ func (r *PostgresOrderRepo) Delete(ctx context.Context, id uint, ownerID ...uint
 		}
 		if len(ownerID) > 0 && o.OwnerID != ownerID[0] {
 			return ErrForbidden
+		}
+		if o.Version != version {
+			return repository.ErrConflict
 		}
 		if err := tx.Unscoped().Where("order_id = ?", id).Delete(&models.Item{}).Error; err != nil {
 			return err

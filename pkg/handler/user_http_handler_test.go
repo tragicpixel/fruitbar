@@ -67,7 +67,7 @@ func (r *userHandlerRepo) HashPassword(user *models.User, password string) error
 	user.Password = "hash:" + password
 	return nil
 }
-func (r *userHandlerRepo) Delete(_ context.Context, id uint) error {
+func (r *userHandlerRepo) Delete(_ context.Context, id uint, _ int64) error {
 	r.deleted = true
 	return r.deleteErr
 }
@@ -163,7 +163,7 @@ func TestUserDeleteConflictAndSelfGuard(t *testing.T) {
 	repo := &userHandlerRepo{deleteErr: userrepo.ErrUserHasOrders}
 	handler := &User{repo: repo, jwtRepo: jwtrepo.NewJWTRepository()}
 	recorder := httptest.NewRecorder()
-	handler.DeleteUser(recorder, userTestRequest(t, "DELETE", "/users?id=2", "", "admin"))
+	handler.DeleteUser(recorder, userTestRequest(t, "DELETE", "/users?id=2&version=1", "", "admin"))
 	if recorder.Code != 409 {
 		t.Fatalf("owning user delete status: %d", recorder.Code)
 	}

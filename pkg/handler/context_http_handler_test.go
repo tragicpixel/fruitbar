@@ -69,7 +69,7 @@ func (repo *contextUserRepo) Create(ctx context.Context, _ *models.User) (uint, 
 func (repo *contextUserRepo) Update(ctx context.Context, user *models.User, _ []string) (*models.User, error) {
 	return user, repo.trace.record(ctx, "user update")
 }
-func (repo *contextUserRepo) Delete(ctx context.Context, _ uint) error {
+func (repo *contextUserRepo) Delete(ctx context.Context, _ uint, _ int64) error {
 	return repo.trace.record(ctx, "user delete")
 }
 func (repo *contextUserRepo) HashPassword(_ *models.User, _ string) error {
@@ -105,7 +105,7 @@ func (repo *contextProductRepo) Create(ctx context.Context, _ *models.Product) (
 func (repo *contextProductRepo) Update(ctx context.Context, product *models.Product, _ []string) (*models.Product, error) {
 	return product, repo.trace.record(ctx, "product update")
 }
-func (repo *contextProductRepo) Delete(ctx context.Context, _ uint) error {
+func (repo *contextProductRepo) Delete(ctx context.Context, _ uint, _ int64) error {
 	return repo.trace.record(ctx, "product delete")
 }
 
@@ -129,7 +129,7 @@ func (repo *contextOrderRepo) Create(ctx context.Context, _ *models.Order) (uint
 func (repo *contextOrderRepo) Update(ctx context.Context, order *models.Order, _ []string, _ ...uint) (*models.Order, error) {
 	return order, repo.trace.record(ctx, "order update")
 }
-func (repo *contextOrderRepo) Delete(ctx context.Context, _ uint, _ ...uint) error {
+func (repo *contextOrderRepo) Delete(ctx context.Context, _ uint, _ int64, _ ...uint) error {
 	return repo.trace.record(ctx, "order delete")
 }
 
@@ -146,7 +146,7 @@ func TestHandlersPreserveRequestContextAcrossDatabaseOperations(t *testing.T) {
 		{"user read", "GET", "/users?id=2", "", []string{"user read"}, 200},
 		{"user list", "GET", "/users", "", []string{"user list", "user count"}, 200},
 		{"user update", "PUT", "/users", `{"id":2,"version":1,"name":"new","role":"customer"}`, []string{"username", "user update"}, 200},
-		{"user delete", "DELETE", "/users?id=2", "", []string{"user delete"}, 200},
+		{"user delete", "DELETE", "/users?id=2&version=1", "", []string{"user delete"}, 200},
 		{"accounts", "GET", "/users/accounts", "", []string{"accounts"}, 200},
 		{"login", "POST", "/users/login", `{"name":"admin","password":"Password1!"}`, []string{"username"}, 200},
 		{"authorization", "GET", "/products", "", []string{"user read", "product list", "product count"}, 200},
@@ -154,12 +154,12 @@ func TestHandlersPreserveRequestContextAcrossDatabaseOperations(t *testing.T) {
 		{"product read", "GET", "/products?id=2", "", []string{"product read"}, 200},
 		{"product list", "GET", "/products", "", []string{"product list", "product count"}, 200},
 		{"product update", "PUT", "/products", `{"ID":2,"version":1,"name":"Apple","price":1.25,"numInStock":2}`, []string{"product update"}, 200},
-		{"product delete", "DELETE", "/products?id=2", "", []string{"product delete"}, 200},
+		{"product delete", "DELETE", "/products?id=2&version=1", "", []string{"product delete"}, 200},
 		{"order create", "POST", "/orders", `{"ownerid":1,"items":[{"productid":2,"quantity":1}],"paymentinfo":{"cash":true}}`, []string{"order create"}, 201},
 		{"order read", "GET", "/orders?id=2", "", []string{"order read"}, 200},
 		{"order list", "GET", "/orders", "", []string{"order list", "order count"}, 200},
 		{"order update", "PUT", "/orders?fields=paymentinfo", `{"ID":2,"version":1,"paymentinfo":{"cash":true}}`, []string{"order read", "order update"}, 200},
-		{"order delete", "DELETE", "/orders?id=2", "", []string{"order delete"}, 200},
+		{"order delete", "DELETE", "/orders?id=2&version=1", "", []string{"order delete"}, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			trace := &contextTrace{t: t, want: ctx}

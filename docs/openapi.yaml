@@ -16,10 +16,11 @@ info:
     and CORS headers. Unsupported methods return 405, which may have no JSON body.
 
     Users, products, and orders expose a positive integer version. Every PUT,
-    including partial updates, must send the version from the last read. A stale
-    version returns 409 with error.kind=edit_conflict and changes nothing. Reload
-    the record before retrying. Successful writes increment version once; creates
-    start at 1. Deletes retain their existing reference and permission checks.
+    including partial updates, must send the last-read version in its body;
+    every DELETE must send it exactly once in the query string. A stale version
+    returns 409 with error.kind=edit_conflict and changes nothing. Reload and
+    review the record before retrying. Successful updates increment version once;
+    creates start at 1. Deletes retain their reference and permission checks.
 
     User, product, and order GET collections return HTTP 200, including empty pages. The optional id query
     switches to single-record lookup (still a one-element data array) and takes
@@ -203,9 +204,10 @@ paths:
       tags: [Users]
       operationId: deleteUser
       summary: Delete an account (admin only)
-      description: Self-deletion returns 403. An account that owns orders cannot be deleted and returns 409.
+      description: Requires the last-read version. A stale version returns 409 with error.kind=edit_conflict. Self-deletion returns 403. An account that owns orders cannot be deleted and returns 409.
       parameters:
         - {$ref: '#/components/parameters/RequiredID'}
+        - {$ref: '#/components/parameters/DeleteVersion'}
       responses:
         '200': {$ref: '#/components/responses/Deleted'}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -294,9 +296,10 @@ paths:
       tags: [Products]
       operationId: deleteProduct
       summary: Delete an unused product (admin only)
-      description: A product referenced by an order returns 409. Existing order items are never removed by product deletion.
+      description: Requires the last-read version. A stale version returns 409 with error.kind=edit_conflict. A product referenced by an order returns 409. Existing order items are never removed by product deletion.
       parameters:
         - {$ref: '#/components/parameters/RequiredID'}
+        - {$ref: '#/components/parameters/DeleteVersion'}
       responses:
         '200': {$ref: '#/components/responses/Deleted'}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -424,15 +427,17 @@ paths:
       tags: [Orders]
       operationId: deleteOrder
       summary: Delete an order and its items atomically
-      description: Customers may delete only their own orders; admins and employees may delete any order. This is a hard delete.
+      description: Requires the last-read version. A stale version returns 409 with error.kind=edit_conflict and preserves both the order and its items. Customers may delete only their own orders; admins and employees may delete any order. This is a hard delete.
       parameters:
         - {$ref: '#/components/parameters/RequiredID'}
+        - {$ref: '#/components/parameters/DeleteVersion'}
       responses:
         '200': {$ref: '#/components/responses/Deleted'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '500': {$ref: '#/components/responses/ServerError'}
         '504': {$ref: '#/components/responses/Timeout'}
   /users/health:
@@ -535,6 +540,12 @@ components:
       in: query
       required: true
       schema: {type: integer, minimum: 1}
+    DeleteVersion:
+      name: version
+      in: query
+      required: true
+      description: Last-read record version, supplied exactly once as decimal digits. Missing, repeated, or invalid values return 400; a version mismatch returns 409 with error.kind=edit_conflict. Reload and review the record before retrying a stale deletion.
+      schema: {$ref: '#/components/schemas/Version'}
     AfterID:
       name: after_id
       in: query
@@ -645,7 +656,7 @@ components:
       type: integer
       minimum: 1
       maximum: 9007199254740991
-      description: Current record revision. Required for every PUT, even when fields selects a subset; cannot be changed through fields. Creates assign 1.
+      description: Current record revision. Required in every PUT body, even when fields selects a subset, and in every DELETE query string; cannot be changed through fields. Creates assign 1.
     UserWrite:
       type: object
       additionalProperties: false
@@ -834,7 +845,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorEnvelope'}
     Conflict:
-      description: Duplicate username, protected references, or a stale record version. Stale edits include error.kind=edit_conflict and leave the record unchanged.
+      description: Duplicate username, protected references, or a stale record version. Stale updates and deletes include error.kind=edit_conflict and leave the record unchanged.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorEnvelope'}

@@ -23,6 +23,6 @@ type Order interface {
 	CreateIdempotent(ctx context.Context, u *models.Order, actorID uint, key string, customer bool) (*models.Order, error)
 	// Update updates an existing order in the repository. Returns the updated order.
 	Update(ctx context.Context, u *models.Order, fields []string, ownerID ...uint) (*models.Order, error)
-	// Delete removes an order with the supplied id from the repository.
-	Delete(ctx context.Context, id uint, ownerID ...uint) error
+	// Delete removes the supplied order only if its stored version still matches.
+	Delete(ctx context.Context, id uint, version int64, ownerID ...uint) error
 }

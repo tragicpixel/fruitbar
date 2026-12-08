@@ -10,7 +10,7 @@ Fruitbar is a full-stack order-management application built with Go, React, and 
 
 - **Server-enforced permissions:** admins manage accounts and products; admins and employees manage all orders; customers can access only their own orders.
 - **Consistent order data:** order and item writes share a transaction. Saved line prices survive catalog price changes, totals are calculated in integer cents, and referenced accounts and products cannot be deleted.
-- **Draft protection:** version checks reject stale updates, and unsaved edits prompt before navigation, reset, reload, or logout. Failed saves preserve the draft.
+- **Draft protection:** version checks reject stale updates and deletes, and unsaved edits prompt before navigation, reset, reload, or logout. Failed writes preserve the draft.
 - **Safe order retries:** after a lost creation response, the editor retries the original submission with the same key. PostgreSQL prevents duplicate orders, including concurrent retries.
 - **Usable forms and lists:** orders show account names, with a searchable account picker for staff filtering. Applied filters, sorting, and pagination run against the full dataset and stay in the URL. Forms associate errors with controls and focus the first invalid field.
 - **Verification across layers:** Go unit and PostgreSQL integration tests, React component tests, HTTP smoke checks, and Chromium journeys through the running Docker application.

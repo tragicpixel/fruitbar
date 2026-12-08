@@ -25,8 +25,8 @@ type User interface {
 	Create(ctx context.Context, u *models.User) (uint, error)
 	// Update updates an existing user in the repository. Returns nil on error.
 	Update(ctx context.Context, u *models.User, fields []string) (*models.User, error)
-	// Delete removes an existing user with the supplied id from the repository. Returns true on success, false on error.
-	Delete(ctx context.Context, id uint) error
+	// Delete removes the supplied user only if its stored version still matches.
+	Delete(ctx context.Context, id uint, version int64) error
 	// HashPassword hashes the supplied password and updates the supplied user's password to the hashed version.
 	HashPassword(u *models.User, pass string) error
 	// CheckPassword checks if the supplied user's *hashed* password matches the supplied raw (plain text) password.

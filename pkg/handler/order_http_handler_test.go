@@ -83,11 +83,11 @@ func TestOrderUpdatePassesServerTaxAndOwnerScope(t *testing.T) {
 
 type productInUseRepo struct{ repository.Product }
 
-func (*productInUseRepo) Delete(context.Context, uint) error { return productrepo.ErrInUse }
+func (*productInUseRepo) Delete(context.Context, uint, int64) error { return productrepo.ErrInUse }
 func TestProductInUseReturnsConflict(t *testing.T) {
 	t.Setenv("FRUITBAR_JWT_SECRET", strings.Repeat("s", 32))
 	h := &Product{repo: &productInUseRepo{}, jwtRepo: &orderTestJWT{claims: models.JwtClaim{UserID: 1, UserRole: "admin"}}}
-	req := httptest.NewRequest(http.MethodDelete, "/products?id=2", nil)
+	req := httptest.NewRequest(http.MethodDelete, "/products?id=2&version=1", nil)
 	req.Header.Set("Authorization", "Bearer test")
 	response := httptest.NewRecorder()
 	h.DeleteProduct(response, req)

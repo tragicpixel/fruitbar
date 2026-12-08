@@ -240,7 +240,12 @@ func (h *User) DeleteUser(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, http.StatusForbidden, "You cannot delete your own account")
 		return
 	}
-	if err := h.repo.Delete(r.Context(), id); err != nil {
+	version, err := deleteVersion(r)
+	if err != nil {
+		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.repo.Delete(r.Context(), id, version); err != nil {
 		writeUserRepoError(w, r, err)
 		return
 	}

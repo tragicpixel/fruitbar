@@ -171,7 +171,8 @@ func TestAPICRUDLifecycleAndPermissions(t *testing.T) {
 	}
 	callAPI(t, router, "POST", "/users", admin, fmt.Sprintf(`{"name":"renamed-customer","password":%q,"role":"customer"}`, testPassword), 409)
 	callAPI(t, router, "PUT", "/users?fields=id", admin, fmt.Sprintf(`{"id":%d,"version":2}`, newUserID), 400)
-	callAPI(t, router, "DELETE", newUserPath, admin, "", 200)
+	assertEditConflict(t, callAPI(t, router, "DELETE", newUserPath+"&version=1", admin, "", 409))
+	callAPI(t, router, "DELETE", newUserPath+"&version=2", admin, "", 200)
 	callAPI(t, router, "GET", newUserPath, admin, "", 404)
 
 	orderResponse := callAPI(t, router, "POST", "/orders", customer, fmt.Sprintf(`{"version":55,"items":[{"productid":%d,"quantity":2}],"paymentinfo":{"cash":true}}`, productID), 201)
@@ -185,12 +186,12 @@ func TestAPICRUDLifecycleAndPermissions(t *testing.T) {
 		t.Fatalf("incorrect server order pricing: %+v", orders[0])
 	}
 	callAPI(t, router, "GET", orderPath, otherCustomer, "", 403)
-	callAPI(t, router, "DELETE", orderPath, otherCustomer, "", 403)
+	callAPI(t, router, "DELETE", orderPath+"&version=1", otherCustomer, "", 403)
 	callAPI(t, router, "PUT", "/orders?fields=ownerid", otherCustomer, fmt.Sprintf(`{"ID":%d,"version":1,"ownerid":%d}`, orderID, accounts[3].ID), 403)
 	callAPI(t, router, "PUT", "/orders?fields=ownerid", customer, fmt.Sprintf(`{"ID":%d,"version":1,"ownerid":%d}`, orderID, accounts[3].ID), 403)
 	callAPI(t, router, "POST", "/orders", otherCustomer, fmt.Sprintf(`{"ownerid":%d,"items":[{"productid":%d,"quantity":1}],"paymentinfo":{"cash":true}}`, accounts[2].ID, productID), 403)
-	callAPI(t, router, "DELETE", productPath, admin, "", 409)
-	callAPI(t, router, "DELETE", fmt.Sprintf("/users?id=%d", accounts[2].ID), admin, "", 409)
+	callAPI(t, router, "DELETE", productPath+"&version=3", admin, "", 409)
+	callAPI(t, router, "DELETE", fmt.Sprintf("/users?id=%d&version=1", accounts[2].ID), admin, "", 409)
 
 	otherList := callAPI(t, router, "GET", "/orders?limit=1", otherCustomer, "", 200)
 	if len(responseData[models.Order](t, otherList)) != 0 || otherList.Header().Get("Content-Range") != "orders=0-0/0" {
@@ -228,11 +229,13 @@ func TestAPICRUDLifecycleAndPermissions(t *testing.T) {
 	callAPI(t, router, "POST", "/orders", customer, fmt.Sprintf(`{"items":[{"productid":%d,"quantity":1}],"paymentinfo":{"cash":false,"cardinfo":{"number":"123"}}}`, productID), 400)
 	callAPI(t, router, "POST", "/orders", customer, fmt.Sprintf(`{"items":[{"productid":%d,"quantity":1}],"paymentinfo":{"cash":true},"total":0.01}`, productID), 400)
 
-	callAPI(t, router, "DELETE", orderPath, customer, "", 200)
+	assertEditConflict(t, callAPI(t, router, "DELETE", orderPath+"&version=2", customer, "", 409))
+	assertEditConflict(t, callAPI(t, router, "DELETE", productPath+"&version=3", admin, "", 409))
+	callAPI(t, router, "DELETE", orderPath+"&version=3", customer, "", 200)
 	callAPI(t, router, "GET", orderPath, customer, "", 404)
-	callAPI(t, router, "DELETE", productPath, admin, "", 200)
+	callAPI(t, router, "DELETE", productPath+"&version=4", admin, "", 200)
 	callAPI(t, router, "GET", productPath, admin, "", 404)
-	callAPI(t, router, "DELETE", fmt.Sprintf("/users?id=%d", accounts[2].ID), admin, "", 200)
+	callAPI(t, router, "DELETE", fmt.Sprintf("/users?id=%d&version=1", accounts[2].ID), admin, "", 200)
 	callAPI(t, router, "GET", "/products", customer, "", 401) // Deleted accounts cannot keep using an issued JWT.
 }
 

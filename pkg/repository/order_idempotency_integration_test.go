@@ -160,7 +160,8 @@ func TestOrderCreationDeletionAndCurrentOwnership(t *testing.T) {
 	}
 	edit := f.request()
 	edit.ID, edit.Version, edit.OwnerID = created.ID, created.Version, f.staff.ID
-	if _, err := f.orders.Update(context.Background(), edit, []string{"ownerid"}); err != nil {
+	updated, err := f.orders.Update(context.Background(), edit, []string{"ownerid"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.orders.CreateIdempotent(context.Background(), f.request(), f.owner.ID, key, true); !errors.Is(err, orderrepo.ErrForbidden) {
@@ -170,7 +171,15 @@ func TestOrderCreationDeletionAndCurrentOwnership(t *testing.T) {
 		t.Fatalf("customer created another owner's order: %v", err)
 	}
 	assertCreationCounts(t, f.db, 1, 2, 1)
-	if err := f.orders.Delete(context.Background(), created.ID); err != nil {
+	if err := f.orders.Delete(context.Background(), created.ID, created.Version); !errors.Is(err, repository.ErrConflict) {
+		t.Fatalf("stale deletion returned %v", err)
+	}
+	assertCreationCounts(t, f.db, 1, 2, 1)
+	var live models.OrderCreation
+	if err := f.db.Where("actor_id = ? AND key = ?", f.owner.ID, key).First(&live).Error; err != nil || live.OrderID == nil || *live.OrderID != created.ID {
+		t.Fatalf("stale deletion damaged the idempotency ledger: %v", err)
+	}
+	if err := f.orders.Delete(context.Background(), created.ID, updated.Version); err != nil {
 		t.Fatal(err)
 	}
 	var tombstone models.OrderCreation

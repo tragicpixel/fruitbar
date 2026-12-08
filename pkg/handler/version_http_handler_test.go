@@ -47,6 +47,69 @@ func (r *versionOrderRepo) Update(_ context.Context, o *models.Order, _ []string
 	return nil, repository.ErrConflict
 }
 
+func (r *versionProductRepo) Delete(_ context.Context, _ uint, version int64) error {
+	r.called, r.version = true, version
+	return repository.ErrConflict
+}
+
+func (r *versionUserRepo) Delete(_ context.Context, _ uint, version int64) error {
+	r.called, r.version = true, version
+	return repository.ErrConflict
+}
+
+func (r *versionOrderRepo) Delete(_ context.Context, _ uint, version int64, _ ...uint) error {
+	r.called, r.version = true, version
+	return repository.ErrConflict
+}
+
+func TestDeleteVersionValidationAndConflictContract(t *testing.T) {
+	t.Setenv("FRUITBAR_JWT_SECRET", strings.Repeat("s", 32))
+	queries := []struct {
+		query   string
+		version int64
+	}{
+		{"", 0}, {"&version=", 0}, {"&version=0", 0}, {"&version=-1", 0},
+		{"&version=1.5", 0}, {"&version=1e2", 0}, {"&version=%2B1", 0}, {"&version=%201", 0},
+		{"&version=9007199254740992", 0}, {"&version=9223372036854775808", 0},
+		{"&version=1&version=1", 0}, {"&version=1&version=2", 0}, {"&version=null", 0},
+		{"&version=%31&version=%zz", 0}, {"&version=1;version=2", 0},
+		{"&version=1", 1}, {"&version=0002", 2}, {"&version=9007199254740991", models.MaxVersion},
+	}
+	for _, resource := range []string{"products", "users", "orders"} {
+		for _, tc := range queries {
+			t.Run(resource+tc.query, func(t *testing.T) {
+				jwt := &orderTestJWT{claims: models.JwtClaim{UserID: 1, UserRole: "admin"}}
+				pr, ur, or := &versionProductRepo{}, &versionUserRepo{}, &versionOrderRepo{}
+				var serve http.HandlerFunc
+				var called *bool
+				var captured *int64
+				switch resource {
+				case "products":
+					serve = (&Product{repo: pr, jwtRepo: jwt}).DeleteProduct
+					called, captured = &pr.called, &pr.version
+				case "users":
+					serve = (&User{repo: ur, jwtRepo: jwt}).DeleteUser
+					called, captured = &ur.called, &ur.version
+				case "orders":
+					serve = (&Order{repo: or, jwtRepo: jwt}).DeleteOrder
+					called, captured = &or.called, &or.version
+				}
+				req := httptest.NewRequest(http.MethodDelete, "/"+resource+"?id=2"+tc.query, nil)
+				req.Header.Set("Authorization", "Bearer test")
+				response := httptest.NewRecorder()
+				serve(response, req)
+				if tc.version == 0 {
+					if response.Code != http.StatusBadRequest || *called {
+						t.Fatalf("invalid deletion precondition reached repository: %d %s", response.Code, response.Body.String())
+					}
+				} else if response.Code != http.StatusConflict || !*called || *captured != tc.version || !strings.Contains(response.Body.String(), `"kind":"edit_conflict"`) {
+					t.Fatalf("incorrect delete conflict contract: %d %s", response.Code, response.Body.String())
+				}
+			})
+		}
+	}
+}
+
 func TestUpdateVersionValidationAndConflictContract(t *testing.T) {
 	t.Setenv("FRUITBAR_JWT_SECRET", strings.Repeat("s", 32))
 	for _, resource := range []string{"products", "users", "orders"} {

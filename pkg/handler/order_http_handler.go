@@ -276,7 +276,12 @@ func (h *Order) DeleteOrder(w http.ResponseWriter, r *http.Request) {
 	if client.UserRole == roles.Customer {
 		ownerScope = append(ownerScope, client.UserID)
 	}
-	if err := h.repo.Delete(r.Context(), id, ownerScope...); err != nil {
+	version, err := deleteVersion(r)
+	if err != nil {
+		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.repo.Delete(r.Context(), id, version, ownerScope...); err != nil {
 		h.writeError(w, r, err)
 		return
 	}

@@ -70,6 +70,6 @@ export function resourceAPI(resource) {
       signal,
     }),
     update: (token, data) => request(resource, { token, method: 'PUT', data }),
-    remove: (token, id) => request(resource, { token, method: 'DELETE', query: { id } }),
+    remove: (token, id, version) => request(resource, { token, method: 'DELETE', query: { id, version } }),
   };
 }

@@ -36,13 +36,13 @@ func TestOrderTransactionsOwnershipAndPrices(t *testing.T) {
 	if stored.Total != 6.27 || len(stored.Items) != 1 || stored.Items[0].OrderID != order.ID {
 		t.Fatalf("incorrect persisted order: %+v", stored)
 	}
-	if err := productrepo.NewPostgresProductRepo(db).Delete(context.Background(), product.ID); !errors.Is(err, productrepo.ErrInUse) {
+	if err := productrepo.NewPostgresProductRepo(db).Delete(context.Background(), product.ID, product.Version); !errors.Is(err, productrepo.ErrInUse) {
 		t.Fatalf("expected product-in-use error: %v", err)
 	}
 	if _, err := repo.Update(context.Background(), order, []string{"paymentinfo"}, other.ID); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("ownership bypass: %v", err)
 	}
-	if err := repo.Delete(context.Background(), order.ID, other.ID); !errors.Is(err, ErrForbidden) {
+	if err := repo.Delete(context.Background(), order.ID, order.Version, other.ID); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("delete ownership bypass: %v", err)
 	}
 	if err := db.Model(&product).Update("price", 9.99).Error; err != nil {
@@ -72,14 +72,14 @@ func TestOrderTransactionsOwnershipAndPrices(t *testing.T) {
 	if stored.Version != updated.Version || stored.Total != 4.18 || len(stored.Items) != 1 || stored.Items[0].Quantity != 2 || stored.Items[0].ID != updated.Items[0].ID {
 		t.Fatalf("failed transaction changed saved order: %+v", stored)
 	}
-	if err := repo.Delete(context.Background(), order.ID, owner.ID); err != nil {
+	if err := repo.Delete(context.Background(), order.ID, stored.Version, owner.ID); err != nil {
 		t.Fatal(err)
 	}
 	var items int64
 	if err := db.Model(&models.Item{}).Count(&items).Error; err != nil || items != 0 {
 		t.Fatalf("orphaned items: %d, %v", items, err)
 	}
-	if err := productrepo.NewPostgresProductRepo(db).Delete(context.Background(), product.ID); err != nil {
+	if err := productrepo.NewPostgresProductRepo(db).Delete(context.Background(), product.ID, product.Version); err != nil {
 		t.Fatal(err)
 	}
 }

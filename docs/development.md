@@ -35,6 +35,14 @@ These are cooperative context deadlines for database work, alongside the HTTP se
 
 A database deadline returns HTTP 504 with `error.kind: "timeout"`, including during authentication. It does not invalidate the session. Disconnected/canceled callers receive no attempted error body. The client keeps its draft and does not automatically retry writes. A write might have committed before its response was lost, so a timeout alone does not prove that nothing was saved. Order creation has the recovery flow below; check saved state before retrying other writes.
 
+## Version-checked updates and deletes
+
+Users, products, and orders return a `version` with each record. Send that last-read value in the body of a PUT, or in the query string of a DELETE: `DELETE /api/orders?id=42&version=3`. Every delete requires exactly one `version` parameter containing an integer from 1 through 9007199254740991. Missing, repeated, or invalid versions return HTTP 400; clients using the old ID-only delete contract must first read the record and include its version.
+
+The repository compares the supplied version with the stored version while holding the record's row lock inside the delete transaction. A stale delete returns HTTP 409 with `error.kind: "edit_conflict"`, preserving the record, its order items, and any order-creation ledger entry. Permission checks, customer ownership, protected references, and the admin self-deletion restriction still apply. A missing record returns HTTP 404 when the request is otherwise valid and permitted.
+
+The editor keeps its draft on conflict and disables update/delete until **Reload latest** succeeds. Reloading a dirty draft requires confirmation; deleting afterward requires a separate confirmation using the newly loaded version. Do not automatically fetch the latest version and retry a user's rejected delete: they must review the changed record first.
+
 ## Retrying order creation
 
 The order editor sends a fresh UUID in `Idempotency-Key` for each new submission. After an uncertain result, such as a network failure, server error, or unusable success response, it retains the original key and payload, freezes the form, and offers **Retry original order**. Retrying recovers the original saved order or creates it if the first transaction never committed. Recovery opens the current saved record, including its latest version, so subsequent changes use the normal update/conflict flow.
@@ -117,11 +125,11 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The suite uses the documented demo accounts and the real APIs and database. The CRUD journey creates a product, creates and edits an order, reloads both records to verify persistence and totals, deletes them through the UI, and logs out. Other tests cover stale edits in separate browser sessions, keyboard navigation, associated field errors, and scrollable tables at a 320px viewport.
+The suite uses the documented demo accounts and the real APIs and database. The CRUD journey creates a product, creates and edits an order, reloads both records to verify persistence and totals, deletes them through the UI, and logs out. Other tests cover stale edits in separate browser sessions, keyboard navigation, associated field errors, and scrollable tables at a 320px viewport. Separate two-session delete journeys cover products, orders, and users: canceled confirmation sends no delete, a stale version preserves both the newer saved record and the local draft, and reloading permits a newly confirmed delete with the current version.
 
 Order workflow tests cover employee account selection by name, persistence of the selected owner, and the customer's fixed account. Draft checks exercise canceled navigation, browser history, reset, native reload warnings, and logout, along with failed saves and navigation after successful saves.
 
-Cleanup regressions let a product or order POST commit, then drop its response before the browser receives it. An independent check verifies that teardown removes those records and preserves similarly named products and unrelated orders. Cleanup records creation requests before waiting for responses; missing IDs are recovered using the exact unique product name or the order's owner and run-specific product. Recovery and deletion are bounded; unresolved writes fail the test.
+Cleanup regressions let a product or order POST commit, then drop its response before the browser receives it. An independent check verifies that teardown removes those records and preserves similarly named products and unrelated orders. Cleanup records creation requests before waiting for responses; missing IDs are recovered using the exact unique product name or the order's owner and run-specific product. Browser fixtures also track uniquely named test users. Cleanup reads each run-owned record and sends its current version when deleting; a conflicting delete fails cleanup rather than bypassing the version check. Recovery and deletion are bounded; unresolved writes fail the test.
 
 Order-list regressions exercise named account filtering, invalid owner IDs in bookmarked URLs, clearing picker state, and restoring selection after reload or navigation. Customers see their own account names without a staff account filter. Form regressions also cover clearing stale password-mismatch errors after either field changes. A recording regression checks that a failed product reload cannot be mistaken for a persisted zero stock value.
 

@@ -6,10 +6,10 @@ function response(body, status = 200) {
   return { ok: status < 400, status, headers: new Headers(), json: async () => body };
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-it('preserves the edit-conflict discriminator without retrying a write', async () => {
+it.each(['PUT', 'DELETE'])('preserves the edit-conflict discriminator without retrying %s', async method => {
   const fetch = vi.fn().mockResolvedValue(response({ error: { message: 'Reload the record.', kind: 'edit_conflict' } }, 409));
   vi.stubGlobal('fetch', fetch);
-  await expect(request('products', { method: 'PUT', data: { ID: 7, version: 1 } }))
+  await expect(request('products', { method, data: method === 'PUT' ? { ID: 7, version: 1 } : undefined, query: method === 'DELETE' ? { id: 7, version: 1 } : undefined }))
     .rejects.toMatchObject({ status: 409, kind: 'edit_conflict', message: 'Reload the record.' });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -18,9 +18,9 @@ it('sends real user id and cursor query parameters for reads and deletes', async
   vi.stubGlobal('fetch', fetch);
   await readSingleUser('token', 23);
   await readUsersPage('token', 20, 10, 'after');
-  await deleteUser('token', 23);
+  await deleteUser('token', 23, 4);
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-    '/api/users?id=23', '/api/users?after_id=20&limit=10', '/api/users?id=23',
+    '/api/users?id=23', '/api/users?after_id=20&limit=10', '/api/users?id=23&version=4',
   ]);
   expect(fetch.mock.calls[2][1].method).toBe('DELETE');
 });

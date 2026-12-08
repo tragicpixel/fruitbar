@@ -3,6 +3,7 @@ package testdb
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"testing"
@@ -22,7 +23,13 @@ func Open(t *testing.T) *gorm.DB {
 	admin := openConnection(t, "")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	schema := fmt.Sprintf("fruitbar_test_%d", time.Now().UnixNano())
+	// Separate test processes can observe the same clock tick, especially on
+	// Windows. Random suffixes keep parallel suites from sharing a schema name.
+	var suffix [8]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		t.Fatal("could not generate an isolated test schema name")
+	}
+	schema := fmt.Sprintf("fruitbar_test_%d_%x", time.Now().UnixNano(), suffix)
 	if err := admin.WithContext(ctx).Exec("CREATE SCHEMA " + schema).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -192,14 +192,20 @@ func (r *PostgresUserRepo) Update(ctx context.Context, u *models.User, fields []
 	return &updated, nil
 }
 
-func (r *PostgresUserRepo) Delete(ctx context.Context, id uint) (err error) {
+func (r *PostgresUserRepo) Delete(ctx context.Context, id uint, version int64) (err error) {
 	ctx, cancel := repository.DatabaseContext(ctx)
 	defer cancel()
 	defer func() { err = repository.ContextError(ctx, err) }()
+	if err := models.ValidateVersion(version); err != nil {
+		return err
+	}
 	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var user models.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, id).Error; err != nil {
 			return err
+		}
+		if user.Version != version {
+			return repository.ErrConflict
 		}
 		var count int64
 		if err := tx.Model(&models.Order{}).Where("owner_id = ?", id).Count(&count).Error; err != nil {

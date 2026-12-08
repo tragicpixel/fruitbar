@@ -6,7 +6,7 @@ const validID = id => Number.isSafeInteger(id) && id > 0;
 // A fixture gives cleanup its own timeout, including when the browser journey fails.
 export const test = base.extend({
   records: [async ({ page, request, baseURL }, use) => {
-    const records = { name: `browser-${randomUUID()}`, products: new Set(), orders: new Set() };
+    const records = { name: `browser-${randomUUID()}`, products: new Set(), orders: new Set(), users: new Set() };
     const pending = [];
     const failures = [];
     const creations = [];
@@ -14,7 +14,7 @@ export const test = base.extend({
     let acceptingResponses = true;
 
     function belongsToRun(resource, record, input) {
-      return resource === 'products'
+      return resource === 'products' || resource === 'users'
         ? record?.name === records.name
         : record?.ownerid === input.ownerid && record.items?.length === 1
           && record.items[0].productid === input.items[0].productid
@@ -24,9 +24,9 @@ export const test = base.extend({
     async function capture(browserRequest) {
       const url = new URL(browserRequest.url());
       if (url.origin !== new URL(baseURL).origin || browserRequest.method() !== 'POST') return;
-      if (!['/api/users/login', '/api/products', '/api/orders'].includes(url.pathname)) return;
+      if (!['/api/users/login', '/api/users', '/api/products', '/api/orders'].includes(url.pathname)) return;
       const input = browserRequest.postDataJSON();
-      if (url.pathname === '/api/products' && input.name !== records.name) return;
+      if (['/api/products', '/api/users'].includes(url.pathname) && input.name !== records.name) return;
       if (url.pathname === '/api/orders' && (!validID(input.ownerid) || input.items?.length !== 1 || !records.products.has(input.items[0].productid))) return;
       const resource = url.pathname.split('/').pop();
       // The server can commit even if the browser never receives a usable response.
@@ -83,7 +83,7 @@ export const test = base.extend({
 
     async function recover(creation, deadline) {
       const { resource, input } = creation;
-      const filter = resource === 'products' ? { q: records.name } : { owner_id: input.ownerid };
+      const filter = resource === 'orders' ? { owner_id: input.ownerid } : { q: records.name };
       let afterID = 0;
       let found = false;
       // Discover before deleting. ID cursors keep later pages stable; a cap or
@@ -100,7 +100,8 @@ export const test = base.extend({
           if (!belongsToRun(resource, record, input)) continue;
           const matchesInput = resource === 'products'
             ? record.price === input.price && record.numInStock === input.numInStock && record.symbol === (input.symbol || '')
-            : record.items[0].quantity === input.items[0].quantity;
+            : resource === 'users' ? record.role === input.role
+              : record.items[0].quantity === input.items[0].quantity;
           if (!matchesInput) continue;
           records[resource].add(record.ID);
           found = true;
@@ -135,7 +136,7 @@ export const test = base.extend({
       // Reserve time for deletion even when discovery fails. Orders must go first
       // because their items protect referenced products from deletion.
       const deletionDeadline = Date.now() + 20_000;
-      for (const resource of ['orders', 'products']) {
+      for (const resource of ['orders', 'products', 'users']) {
         for (const id of records[resource]) {
           try {
             const existing = await request.get(`/api/${resource}?id=${id}`, options(deletionDeadline));
@@ -145,7 +146,8 @@ export const test = base.extend({
             if (record?.ID !== id || !creations.some(creation => creation.resource === resource && belongsToRun(resource, record, creation.input))) {
               throw new Error('Refused to delete a record that does not belong to this run');
             }
-            const deleted = await request.delete(`/api/${resource}?id=${id}`, options(deletionDeadline));
+            if (!validID(record.version)) throw new Error('Cleanup record has no usable version');
+            const deleted = await request.delete(`/api/${resource}?id=${id}&version=${record.version}`, options(deletionDeadline));
             if (![200, 404].includes(deleted.status())) throw new Error('Deletion failed');
             const absent = await request.get(`/api/${resource}?id=${id}`, options(deletionDeadline));
             if (absent.status() !== 404) throw new Error('Record still exists');

@@ -118,18 +118,26 @@ export default function useRecordEditor({ singular, api, empty, decode, extraDir
     }
   }
   async function remove() {
-    if (writeInFlight.current || busy || conflict || !loaded) return;
+    if (writeInFlight.current || busy || conflict || !loaded || !id) return;
+    if (!Number.isSafeInteger(record?.version) || record.version < 1) {
+      setError('The record has no usable version. Reload before deleting.');
+      setConflict(true);
+      return;
+    }
     if (!window.confirm(`Delete ${singular} ${id}? This cannot be undone.`)) return;
     writeInFlight.current = true;
     setBusy(true); setError(''); setMessage('');
     try {
-      await api.remove(token, id);
+      await api.remove(token, id, record.version);
       if (mounted.current && currentContext.current === context) {
         markClean();
         navigate(`/${singular}s`);
       }
     } catch (error) {
-      if (mounted.current && currentContext.current === context) setError(error.message || `Could not delete ${singular}.`);
+      if (mounted.current && currentContext.current === context) {
+        setError(error.message || `Could not delete ${singular}.`);
+        if (error.status === 409 && error.kind === 'edit_conflict') setConflict(true);
+      }
     } finally {
       if (mounted.current && currentContext.current === context) {
         writeInFlight.current = false;

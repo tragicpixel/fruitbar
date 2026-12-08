@@ -45,7 +45,9 @@ const test = cleanupTest.extend({
                 : record.ownerid === entry.ownerid && record.items?.length === 1 && record.items[0].productid === entry.productid);
               expect.soft(owned, `Audit refused an unrelated ${resource} record`).toBe(true);
               if (!owned) continue;
-              const deleted = await request.delete(`/api/${resource}?id=${entry.id}`, withinDeadline(cleanupDeadline));
+              expect.soft(Number.isSafeInteger(record.version) && record.version > 0, 'Audit requires a usable record version').toBe(true);
+              if (!Number.isSafeInteger(record.version) || record.version <= 0) continue;
+              const deleted = await request.delete(`/api/${resource}?id=${entry.id}&version=${record.version}`, withinDeadline(cleanupDeadline));
               expect.soft(deleted.status(), `Audit fallback deletion of ${resource} ${entry.id}`).toBe(200);
               expect.soft((await request.get(`/api/${resource}?id=${entry.id}`, withinDeadline(cleanupDeadline))).status()).toBe(404);
             } catch {

@@ -65,7 +65,7 @@ func TestOrderCreationRetriesThroughAuthenticatedAPI(t *testing.T) {
 	if err := db.Model(&models.Order{}).Count(&count).Error; err != nil || count != 2 {
 		t.Fatalf("unexpected number of created orders: %d, %v", count, err)
 	}
-	callAPI(t, router, http.MethodDelete, fmt.Sprintf("/orders?id=%d", first.ID), admin, "", http.StatusOK)
+	callAPI(t, router, http.MethodDelete, fmt.Sprintf("/orders?id=%d&version=%d", first.ID, first.Version), admin, "", http.StatusOK)
 	deleted := create(admin, body, http.StatusConflict)
 	if !strings.Contains(deleted.Body.String(), `"kind":"idempotency_unavailable"`) {
 		t.Fatal("retry after deletion must not recreate the order")

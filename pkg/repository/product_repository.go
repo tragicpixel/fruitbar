@@ -20,6 +20,6 @@ type Product interface {
 	Create(ctx context.Context, p *models.Product) (uint, error)
 	// Update updates an existing product in the repository and returns the updated product.
 	Update(ctx context.Context, p *models.Product, fields []string) (*models.Product, error)
-	// Delete removes a product with the supplied id from the repository.
-	Delete(ctx context.Context, id uint) error
+	// Delete removes the supplied product only if its stored version still matches.
+	Delete(ctx context.Context, id uint, version int64) error
 }

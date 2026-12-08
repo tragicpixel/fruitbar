@@ -90,7 +90,7 @@ it('loads the requested user, resets edits, and blocks mismatched passwords', as
 
 it('saves zero stock and removes a product without a stuck progress message', async () => {
   start('/product?id=7', (url, options) => {
-    if (options.method === 'PUT') return response({ data: [{ ...product, ...JSON.parse(options.body) }] });
+    if (options.method === 'PUT') return response({ data: [{ ...product, ...JSON.parse(options.body), version: 2 }] });
     if (options.method === 'DELETE') return response({});
     return response({ data: url.searchParams.has('id') ? [product] : [] });
   });
@@ -101,7 +101,7 @@ it('saves zero stock and removes a product without a stuck progress message', as
   expect(JSON.parse(requests('PUT')[0][1].body)).toMatchObject({ ID: 7, price: 1.25, numInStock: 0 });
   fireEvent.click(screen.getByRole('button', { name: 'Delete product' }));
   await screen.findByRole('heading', { name: 'Products' });
-  expect(requests('DELETE')[0][0]).toBe('/api/products?id=7');
+  expect(requests('DELETE')[0][0]).toBe('/api/products?id=7&version=2');
   await screen.findByText('No products found.');
   expect(screen.queryByText(/Please wait/)).not.toBeInTheDocument();
 });
@@ -286,7 +286,7 @@ it('loads order items, resets item changes, recovers from save failure, and dele
   expect(JSON.parse(requests('PUT')[0][1].body)).toEqual({ ID: 8, version: 1, ownerid: 1, items: [{ productid: 7, quantity: 3 }], paymentinfo: { cash: false } });
   fireEvent.click(screen.getByRole('button', { name: 'Delete order' }));
   await screen.findByRole('heading', { name: 'Orders' });
-  expect(requests('DELETE')[0][0]).toBe('/api/orders?id=8');
+  expect(requests('DELETE')[0][0]).toBe('/api/orders?id=8&version=1');
   await screen.findByText('No orders found.');
 });
 
@@ -542,6 +542,56 @@ it('offers a described reload action for conflicting edits while preserving the 
   fireEvent.click(reload);
   await screen.findByDisplayValue('Latest saved apple');
   expect(screen.getByRole('button', { name: 'Update product' })).toBeEnabled();
+});
+
+it.each([
+  ['product', product, 'Name', 'My draft apple', 'Latest saved apple', { name: 'Latest saved apple' }],
+  ['user', user, 'Username', 'My draft account', 'Latest saved account', { name: 'Latest saved account' }],
+  ['order', order, 'Quantity for Apple', 3, 5, { items: [{ productid: 7, quantity: 5, unitprice: 1.25 }] }],
+])('preserves a %s draft after stale deletion and requires reload before deleting the newer version', async (singular, record, label, draft, latestValue, changes) => {
+  const resource = `${singular}s`;
+  let latest = record;
+  let deleteAttempts = 0;
+  start(`/${singular}?id=${record.ID}`, (url, options) => {
+    if (singular === 'order' && url.pathname === '/api/products') return response({ data: [product] });
+    if (options.method === 'DELETE') {
+      deleteAttempts++;
+      return deleteAttempts === 1
+        ? response({ error: { message: 'This record changed since you loaded it. Reload before deleting.', kind: 'edit_conflict' } }, 409)
+        : response({});
+    }
+    return response({ data: url.searchParams.has('id') ? [latest] : [] });
+  });
+  const input = await screen.findByLabelText(label);
+  await waitFor(() => expect(input).toBeEnabled());
+  fireEvent.change(input, { target: { value: String(draft) } });
+
+  window.confirm.mockReturnValueOnce(false);
+  fireEvent.click(screen.getByRole('button', { name: `Delete ${singular}` }));
+  expect(requests('DELETE')).toHaveLength(0);
+  expect(input).toHaveValue(draft);
+
+  fireEvent.click(screen.getByRole('button', { name: `Delete ${singular}` }));
+  const reload = await screen.findByRole('button', { name: 'Reload latest' });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Reload before deleting.');
+  expect(requests('DELETE')[0][0]).toBe(`/api/${resource}?id=${record.ID}&version=1`);
+  expect(input).toHaveValue(draft);
+  expect(input).toBeEnabled();
+  expect(screen.getByRole('button', { name: `Update ${singular}` })).toBeDisabled();
+  expect(screen.getByRole('button', { name: `Delete ${singular}` })).toBeDisabled();
+
+  latest = { ...record, ...changes, version: 2 };
+  window.confirm.mockReturnValueOnce(false);
+  fireEvent.click(reload);
+  expect(input).toHaveValue(draft);
+  expect(screen.getByRole('button', { name: `Delete ${singular}` })).toBeDisabled();
+  fireEvent.click(reload);
+  await waitFor(() => expect(screen.getByLabelText(label)).toHaveValue(latestValue));
+  expect(screen.getByRole('button', { name: `Delete ${singular}` })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: `Delete ${singular}` }));
+  await screen.findByRole('heading', { name: resource[0].toUpperCase() + resource.slice(1), exact: true });
+  expect(requests('DELETE')).toHaveLength(2);
+  expect(requests('DELETE')[1][0]).toBe(`/api/${resource}?id=${record.ID}&version=2`);
 });
 
 it.each([

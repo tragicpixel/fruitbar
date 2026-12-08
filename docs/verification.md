@@ -4,6 +4,15 @@ These notes record local verification at specific stages of development. Counts 
 
 For reproducible commands and prerequisites, see the [development guide](development.md#tests-and-builds). The [CI workflow](../.github/workflows/ci.yml) defines automated verification.
 
+## December 8, 2026: version-checked deletes
+
+- Go vet and the full Go suite passed with PostgreSQL, race detection, and coverage reporting.
+- Handler and database regressions covered required/invalid versions, stale deletes preserving records and order items, current-version deletion, customer ownership, protected references, cancellation, and order-creation tombstones. Competing update/delete tests verified the version comparison happens after acquiring the row lock for all three record types.
+- Parallel testing exposed a timestamp-only test-schema name collision. Isolated test schemas now add a random suffix; the full suite passed with that fix.
+- All 116 frontend tests and the production build passed, including loaded-version requests, canceled confirmations, draft preservation, conflict controls, reload recovery, and duplicate-delete protection.
+- All three API images and the UI image built and became healthy. The rebuilt local Docker demo passed all 58 HTTP smoke checks and all 19 Chromium tests, including two-session stale-delete journeys for orders, products, and users.
+- Smoke and browser fixtures removed their temporary business records using verified current versions. Idempotency tombstones remain intentionally. No schema migration was required.
+
 ## December 8, 2026: named order lists and account filters
 
 - Go vet and the full Go suite passed with PostgreSQL, race detection, and coverage reporting.

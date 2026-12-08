@@ -93,6 +93,10 @@ try {
     data: { ID: user.ID, version: user.version, name: `${runName}-stale`, role: 'employee', password: 'StalePassword1!' },
   });
   check(staleUser.error?.kind === 'edit_conflict', 'Stale user update was not rejected as an edit conflict');
+  const staleUserDelete = await request(`users?id=${user.ID}&version=${user.version}`, {
+    token: adminToken, method: 'DELETE', expected: 409,
+  });
+  check(staleUserDelete.error?.kind === 'edit_conflict', 'Stale user deletion was not rejected as an edit conflict');
   const persistedUser = await read('users', user.ID);
   check(persistedUser.name === renamedUser && persistedUser.role === 'customer' && persistedUser.version === user.version + 1 && !Object.hasOwn(persistedUser, 'password'), 'User update/read failed');
   const customerToken = await login(renamedUser, password); // Blank update must preserve the password.
@@ -118,6 +122,10 @@ try {
     token: adminToken, method: 'PUT', expected: 409, data: { ID: product.ID, version: product.version, numInStock: 999 },
   });
   check(staleProduct.error?.kind === 'edit_conflict', 'Stale partial product update was not rejected');
+  const staleProductDelete = await request(`products?id=${product.ID}&version=${product.version}`, {
+    token: adminToken, method: 'DELETE', expected: 409,
+  });
+  check(staleProductDelete.error?.kind === 'edit_conflict', 'Stale product deletion was not rejected as an edit conflict');
   check((await read('products', product.ID)).numInStock === 10, 'Stale product update overwrote the saved stock');
 
   stage = 'disposable order CRUD and ownership';
@@ -159,8 +167,12 @@ try {
   await request('products?offset=0&after_id=0', { token: adminToken, expected: 400 });
 
   stage = 'referenced-record deletion guards';
-  await request(`products?id=${product.ID}`, { token: adminToken, method: 'DELETE', expected: 409 });
-  await request(`users?id=${user.ID}`, { token: adminToken, method: 'DELETE', expected: 409 });
+  for (const resource of ['orders', 'products', 'users']) {
+    await request(`${resource}?id=${created[resource]}`, { token: adminToken, method: 'DELETE', expected: 400 });
+  }
+  const referencedProduct = await request(`products?id=${product.ID}&version=${updatedProduct.version}`, { token: adminToken, method: 'DELETE', expected: 409 });
+  const referencedUser = await request(`users?id=${user.ID}&version=${persistedUser.version}`, { token: adminToken, method: 'DELETE', expected: 409 });
+  check(referencedProduct.error?.kind !== 'edit_conflict' && referencedUser.error?.kind !== 'edit_conflict', 'Reference guards were mistaken for stale versions');
 
   stage = 'order updates and preserved prices';
   await request('products?fields=price', {
@@ -179,6 +191,10 @@ try {
     data: { ...orderInput, ID: order.ID, version: order.version, items: [{ productid: product.ID, quantity: 999 }] },
   });
   check(staleOrder.error?.kind === 'edit_conflict', 'Stale order update was not rejected');
+  const staleOrderDelete = await request(`orders?id=${order.ID}&version=${order.version}`, {
+    token: customerToken, method: 'DELETE', expected: 409,
+  });
+  check(staleOrderDelete.error?.kind === 'edit_conflict', 'Stale order deletion was not rejected as an edit conflict');
   stored = await read('orders', order.ID, customerToken);
   check(stored.subtotal === 3.75 && stored.tax === 0.19 && stored.total === 3.94, 'Updated order totals are incorrect');
   check(stored.items.length === 1 && stored.items[0].quantity === 3 && stored.items[0].unitprice === 1.25, 'Order item update or price snapshot failed');
@@ -191,7 +207,12 @@ try {
     const id = created[resource];
     if (!id || !adminToken) continue;
     try {
-      await request(`${resource}?id=${id}`, { token: adminToken, method: 'DELETE', expected: [200, 404] });
+      const existing = await request(`${resource}?id=${id}`, { token: adminToken, expected: [200, 404] });
+      if (existing.status !== 404) {
+        const record = single(existing);
+        check(record.ID === id, 'Cleanup lookup returned a different record');
+        await request(`${resource}?id=${id}&version=${record.version}`, { token: adminToken, method: 'DELETE', expected: [200, 404] });
+      }
       await request(`${resource}?id=${id}`, { token: adminToken, expected: 404 });
       created[resource] = 0;
     } catch {

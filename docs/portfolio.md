@@ -1,6 +1,6 @@
-# Fruitbar: a CRUD portfolio walkthrough
+# Fruitbar: architecture and design decisions
 
-Fruitbar is a small Go, React, and PostgreSQL application for managing products, user accounts, and orders. It demonstrates the work around a CRUD form: validating input, enforcing permissions, preserving relationships, handling conflicting edits, and proving that saved changes survive a reload.
+Fruitbar is a Go, React, and PostgreSQL application for managing products, user accounts, and orders. This walkthrough explains how it validates input, enforces permissions, preserves relationships, handles conflicting edits, and verifies that saved changes survive a reload.
 
 [Watch the demo (1:11)](demo/fruitbar-demo.mp4) · [Run locally](../README.md#run-the-demo) · [API contract](openapi.yaml)
 
@@ -43,6 +43,18 @@ The browser uses one origin; nginx routes requests to three Go processes. All th
 - **Stale forms cannot silently overwrite changes.** Updates carry the last-read record version. A mismatch returns a specific conflict response without applying the write. The editor keeps the draft and asks before reloading the latest record; it does not attempt automatic merging. See the [shared editor hook](../fruitbar-ui/src/components/shared/useRecordEditor.js).
 - **Lists and forms support everyday use.** Name search, filters, allowlisted sorting, and pagination run against the full matching dataset. Applied list options stay in the URL. Forms associate errors with controls and focus the first invalid field.
 
+![Order editor with saved line prices and the server-calculated total](screenshots/order.jpg)
+
+## API and runtime behavior
+
+The [OpenAPI contract](openapi.yaml) describes the routes and payloads. The code separates `cmd` entry points, `pkg/service` routing, `pkg/handler` HTTP behavior, `pkg/models` validation, `pkg/repository` persistence, and `fruitbar-ui/src` browser code.
+
+- JWTs require a runtime secret and expire after 24 hours by default. The server validates their algorithm, issuer, and claims; deleted accounts or changed roles invalidate existing tokens. The browser clears its token on logout or an unauthorized response. Blank passwords on account updates preserve the existing hash.
+- Updates reject unsupported fields, preserve intentional zero values, and return the stored record. Every PUT includes the last-read `version`; stale versions return HTTP 409 with `error.kind: "edit_conflict"`. Successful updates increment the version in the same transaction.
+- Lists use allowlisted sorting with a stable ID tie-break. The UI uses offset pagination and filtered totals from `Content-Range`; ID cursors remain available for API clients and catalog loading.
+- Go services use structured logs, HTTP connection timeouts, graceful shutdown, and database readiness endpoints. Normal repository calls do not yet propagate request cancellation to database queries.
+- Container images separate build tools from runtime. Compose exposes the demo only on localhost. User management is admin-only, and an admin cannot delete their own account.
+
 ## Demo sequence
 
 1. Log in as admin; create a uniquely named product at $1.25.
@@ -54,19 +66,8 @@ The browser uses one origin; nginx routes requests to three Go processes. All th
 
 Payments are cash/mock only. Stock is an editable attribute, not a reservation system. Deletes are permanent; fulfillment and audit history are outside this demo's scope.
 
-Go tests cover validation, authorization, database transactions, migrations, and conflicting writes. React tests cover form behavior. [Chromium tests](../fruitbar-ui/e2e) exercise the running Docker application, including persisted CRUD, conflicting edits, keyboard behavior, and cleanup after lost responses. Database tests use isolated schemas; browser cleanup targets only its own records. Run instructions and verification details are in the [README](../README.md#tests-and-builds).
+Go tests cover validation, authorization, database transactions, migrations, and conflicting writes. React tests cover form behavior. [Chromium tests](../fruitbar-ui/e2e) exercise the running Docker application, including persisted CRUD, conflicting edits, keyboard behavior, and cleanup after lost responses. Database tests use isolated schemas; browser cleanup targets only its own records. See the [testing instructions](development.md#tests-and-builds) and [recorded local verification](verification.md).
 
 ## Refresh the recording
 
-Start the Docker demo using the README, then run the following with Node.js 24.15+ (or 26+) and FFmpeg with the `libass` filter on your PATH:
-
-```sh
-cd fruitbar-ui
-npm ci
-npx playwright install chromium
-npm run demo:record
-```
-
-The [recording script](../fruitbar-ui/demo/record.mjs) targets `http://127.0.0.1:3000` using the documented demo admin. It creates temporary records and reuses the browser suite's cleanup, including recovery after a lost response. Only a successful journey and cleanup replace the files in `docs/demo`. Raw footage stays in ignored `fruitbar-ui/test-results/portfolio`. The recording is opt-in and separate from CI; it does not change application behavior. `FFMPEG_PATH` can point to an FFmpeg executable outside PATH. Relative paths are resolved from the command's working directory (`fruitbar-ui` when using `npm run demo:record`).
-
-The normal test suites cover executable paths across working directories and a failed product reload that leaves stock at its default zero. The recording must receive a successful response and verify the loaded editor before accepting that value as persisted.
+The [development guide](development.md#refresh-the-recording) covers prerequisites, the recording command, and cleanup of temporary demo records.

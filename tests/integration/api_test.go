@@ -129,50 +129,53 @@ func TestAPICRUDLifecycleAndPermissions(t *testing.T) {
 	callAPI(t, router, "POST", "/products", employee, `{"name":"Apple","symbol":"A","price":1.25,"numInStock":10}`, 403)
 	callAPI(t, router, "DELETE", fmt.Sprintf("/users?id=%d", accounts[0].ID), admin, "", 403)
 
-	productResponse := callAPI(t, router, "POST", "/products", admin, `{"name":"Apple","symbol":"A","price":1.25,"numInStock":10}`, 201)
+	productResponse := callAPI(t, router, "POST", "/products", admin, `{"version":55,"name":"Apple","symbol":"A","price":1.25,"numInStock":10}`, 201)
 	products := responseData[models.Product](t, productResponse)
-	if len(products) != 1 || products[0].ID == 0 {
+	if len(products) != 1 || products[0].ID == 0 || products[0].Version != 1 {
 		t.Fatal("create product returned no ID")
 	}
 	productID := products[0].ID
 	productPath := fmt.Sprintf("/products?id=%d", productID)
-	zeroResponse := callAPI(t, router, "PUT", "/products", admin, fmt.Sprintf(`{"ID":%d,"name":"Apple","symbol":"A","price":1.25,"numInStock":0}`, productID), 200)
-	if responseData[models.Product](t, zeroResponse)[0].NumInStock != 0 {
+	zeroResponse := callAPI(t, router, "PUT", "/products", admin, fmt.Sprintf(`{"ID":%d,"version":1,"name":"Apple","symbol":"A","price":1.25,"numInStock":0}`, productID), 200)
+	if responseData[models.Product](t, zeroResponse)[0].NumInStock != 0 || responseData[models.Product](t, zeroResponse)[0].Version != 2 {
 		t.Fatal("full product update did not save zero stock")
 	}
+	assertEditConflict(t, callAPI(t, router, "PUT", "/products?fields=numInStock", admin, fmt.Sprintf(`{"ID":%d,"version":1,"numInStock":99}`, productID), 409))
 	persistedProduct := responseData[models.Product](t, callAPI(t, router, "GET", productPath, customer, "", 200))[0]
 	if persistedProduct.NumInStock != 0 {
 		t.Fatal("zero stock was not persisted")
 	}
-	callAPI(t, router, "PUT", "/products?fields=numInStock", admin, fmt.Sprintf(`{"ID":%d,"numInStock":10}`, productID), 200)
-	callAPI(t, router, "PUT", "/products?fields=unknown", admin, fmt.Sprintf(`{"ID":%d}`, productID), 400)
+	callAPI(t, router, "PUT", "/products?fields=numInStock", admin, fmt.Sprintf(`{"ID":%d,"version":2,"numInStock":10}`, productID), 200)
+	callAPI(t, router, "PUT", "/products?fields=unknown", admin, fmt.Sprintf(`{"ID":%d,"version":3}`, productID), 400)
+	callAPI(t, router, "PUT", "/products?fields=version", admin, fmt.Sprintf(`{"ID":%d,"version":3}`, productID), 400)
 	callAPI(t, router, "GET", "/products?limit=0", admin, "", 400)
 	callAPI(t, router, "POST", "/products", admin, `{"name":`, 400)
 
-	userResponse := callAPI(t, router, "POST", "/users", admin, fmt.Sprintf(`{"name":"new-customer","password":%q,"role":"customer"}`, testPassword), 201)
+	userResponse := callAPI(t, router, "POST", "/users", admin, fmt.Sprintf(`{"version":55,"name":"new-customer","password":%q,"role":"customer"}`, testPassword), 201)
 	if strings.Contains(userResponse.Body.String(), `"password"`) {
 		t.Fatal("user create included password field")
 	}
 	users := responseData[models.User](t, userResponse)
-	if len(users) != 1 || users[0].ID == 0 || users[0].CreatedAt.IsZero() {
+	if len(users) != 1 || users[0].ID == 0 || users[0].CreatedAt.IsZero() || users[0].Version != 1 {
 		t.Fatal("user create did not return persisted data")
 	}
 	newUserID := users[0].ID
 	newUserPath := fmt.Sprintf("/users?id=%d", newUserID)
-	callAPI(t, router, "PUT", "/users", admin, fmt.Sprintf(`{"id":%d,"name":"renamed-customer","role":"customer","password":""}`, newUserID), 200)
+	callAPI(t, router, "PUT", "/users", admin, fmt.Sprintf(`{"id":%d,"version":1,"name":"renamed-customer","role":"customer","password":""}`, newUserID), 200)
+	assertEditConflict(t, callAPI(t, router, "PUT", "/users", admin, fmt.Sprintf(`{"id":%d,"version":1,"name":"stale-customer","role":"admin","password":"RejectedPass3!"}`, newUserID), 409))
 	login(t, router, "renamed-customer") // Blank update must retain the previous password hash.
 	userRead := callAPI(t, router, "GET", newUserPath, admin, "", 200)
-	if responseData[models.User](t, userRead)[0].Name != "renamed-customer" || strings.Contains(userRead.Body.String(), `"password"`) {
+	if responseData[models.User](t, userRead)[0].Name != "renamed-customer" || responseData[models.User](t, userRead)[0].Version != 2 || strings.Contains(userRead.Body.String(), `"password"`) {
 		t.Fatal("incorrect user read response")
 	}
 	callAPI(t, router, "POST", "/users", admin, fmt.Sprintf(`{"name":"renamed-customer","password":%q,"role":"customer"}`, testPassword), 409)
-	callAPI(t, router, "PUT", "/users?fields=id", admin, fmt.Sprintf(`{"id":%d}`, newUserID), 400)
+	callAPI(t, router, "PUT", "/users?fields=id", admin, fmt.Sprintf(`{"id":%d,"version":2}`, newUserID), 400)
 	callAPI(t, router, "DELETE", newUserPath, admin, "", 200)
 	callAPI(t, router, "GET", newUserPath, admin, "", 404)
 
-	orderResponse := callAPI(t, router, "POST", "/orders", customer, fmt.Sprintf(`{"items":[{"productid":%d,"quantity":2}],"paymentinfo":{"cash":true}}`, productID), 201)
+	orderResponse := callAPI(t, router, "POST", "/orders", customer, fmt.Sprintf(`{"version":55,"items":[{"productid":%d,"quantity":2}],"paymentinfo":{"cash":true}}`, productID), 201)
 	orders := responseData[models.Order](t, orderResponse)
-	if len(orders) != 1 || orders[0].ID == 0 || orders[0].OwnerID != accounts[2].ID {
+	if len(orders) != 1 || orders[0].ID == 0 || orders[0].OwnerID != accounts[2].ID || orders[0].Version != 1 {
 		t.Fatal("order owner/ID not persisted")
 	}
 	orderID := orders[0].ID
@@ -182,8 +185,8 @@ func TestAPICRUDLifecycleAndPermissions(t *testing.T) {
 	}
 	callAPI(t, router, "GET", orderPath, otherCustomer, "", 403)
 	callAPI(t, router, "DELETE", orderPath, otherCustomer, "", 403)
-	callAPI(t, router, "PUT", "/orders?fields=ownerid", otherCustomer, fmt.Sprintf(`{"ID":%d,"ownerid":%d}`, orderID, accounts[3].ID), 403)
-	callAPI(t, router, "PUT", "/orders?fields=ownerid", customer, fmt.Sprintf(`{"ID":%d,"ownerid":%d}`, orderID, accounts[3].ID), 403)
+	callAPI(t, router, "PUT", "/orders?fields=ownerid", otherCustomer, fmt.Sprintf(`{"ID":%d,"version":1,"ownerid":%d}`, orderID, accounts[3].ID), 403)
+	callAPI(t, router, "PUT", "/orders?fields=ownerid", customer, fmt.Sprintf(`{"ID":%d,"version":1,"ownerid":%d}`, orderID, accounts[3].ID), 403)
 	callAPI(t, router, "POST", "/orders", otherCustomer, fmt.Sprintf(`{"ownerid":%d,"items":[{"productid":%d,"quantity":1}],"paymentinfo":{"cash":true}}`, accounts[2].ID, productID), 403)
 	callAPI(t, router, "DELETE", productPath, admin, "", 409)
 	callAPI(t, router, "DELETE", fmt.Sprintf("/users?id=%d", accounts[2].ID), admin, "", 409)
@@ -198,24 +201,26 @@ func TestAPICRUDLifecycleAndPermissions(t *testing.T) {
 	}
 	callAPI(t, router, "GET", orderPath, employee, "", 200)
 
-	callAPI(t, router, "PUT", "/products?fields=price", admin, fmt.Sprintf(`{"ID":%d,"price":2}`, productID), 200)
+	callAPI(t, router, "PUT", "/products?fields=price", admin, fmt.Sprintf(`{"ID":%d,"version":3,"price":2}`, productID), 200)
 	snapshot := responseData[models.Order](t, callAPI(t, router, "GET", orderPath, customer, "", 200))[0]
 	if snapshot.Total != 2.63 || snapshot.Items[0].UnitPrice != 1.25 {
 		t.Fatal("product price edit changed an existing order")
 	}
-	updatedResponse := callAPI(t, router, "PUT", "/orders", customer, fmt.Sprintf(`{"ID":%d,"ownerid":%d,"items":[{"productid":%d,"quantity":3}],"paymentinfo":{"cash":true}}`, orderID, accounts[2].ID, productID), 200)
+	updatedResponse := callAPI(t, router, "PUT", "/orders", customer, fmt.Sprintf(`{"ID":%d,"version":1,"ownerid":%d,"items":[{"productid":%d,"quantity":3}],"paymentinfo":{"cash":true}}`, orderID, accounts[2].ID, productID), 200)
 	updated := responseData[models.Order](t, updatedResponse)[0]
-	if updated.Subtotal != 3.75 || updated.Tax != 0.19 || updated.Total != 3.94 || len(updated.Items) != 1 || updated.Items[0].Quantity != 3 {
+	if updated.Version != 2 || updated.Subtotal != 3.75 || updated.Tax != 0.19 || updated.Total != 3.94 || len(updated.Items) != 1 || updated.Items[0].Quantity != 3 {
 		t.Fatalf("incorrect order update: %+v", updated)
 	}
-	callAPI(t, router, "PUT", "/orders?fields=paymentinfo", employee, fmt.Sprintf(`{"ID":%d,"paymentinfo":{"cash":false}}`, orderID), 200)
+	assertEditConflict(t, callAPI(t, router, "PUT", "/orders?fields=items", customer, fmt.Sprintf(`{"ID":%d,"version":1,"items":[{"productid":%d,"quantity":99}]}`, orderID, productID), 409))
+	callAPI(t, router, "PUT", "/orders?fields=version", customer, fmt.Sprintf(`{"ID":%d,"version":2}`, orderID), 400)
+	callAPI(t, router, "PUT", "/orders?fields=paymentinfo", employee, fmt.Sprintf(`{"ID":%d,"version":2,"paymentinfo":{"cash":false}}`, orderID), 200)
 	updated = responseData[models.Order](t, callAPI(t, router, "GET", orderPath, customer, "", 200))[0]
 	if updated.PaymentInfo.Cash || updated.Total != 3.94 {
 		t.Fatal("mock payment update did not persist false or changed totals")
 	}
-	callAPI(t, router, "PUT", "/orders?fields=items", customer, fmt.Sprintf(`{"ID":%d,"items":[{"productid":999999,"quantity":1}]}`, orderID), 400)
+	callAPI(t, router, "PUT", "/orders?fields=items", customer, fmt.Sprintf(`{"ID":%d,"version":3,"items":[{"productid":999999,"quantity":1}]}`, orderID), 400)
 	unchanged := responseData[models.Order](t, callAPI(t, router, "GET", orderPath, customer, "", 200))[0]
-	if unchanged.Total != 3.94 || unchanged.Items[0].Quantity != 3 {
+	if unchanged.Version != 3 || unchanged.Total != 3.94 || unchanged.Items[0].Quantity != 3 {
 		t.Fatal("invalid item update partially modified order")
 	}
 	callAPI(t, router, "POST", "/orders", customer, `{"items":[null],"paymentinfo":{"cash":true}}`, 400)
@@ -228,6 +233,22 @@ func TestAPICRUDLifecycleAndPermissions(t *testing.T) {
 	callAPI(t, router, "GET", productPath, admin, "", 404)
 	callAPI(t, router, "DELETE", fmt.Sprintf("/users?id=%d", accounts[2].ID), admin, "", 200)
 	callAPI(t, router, "GET", "/products", customer, "", 401) // Deleted accounts cannot keep using an issued JWT.
+}
+
+func assertEditConflict(t *testing.T, response *httptest.ResponseRecorder) {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Code int
+			Kind string
+		}
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error.Code != 409 || body.Error.Kind != "edit_conflict" {
+		t.Fatalf("stale edit response omitted its discriminator: %s", response.Body.String())
+	}
 }
 
 func TestHealthEndpointsReportUnavailableDatabase(t *testing.T) {

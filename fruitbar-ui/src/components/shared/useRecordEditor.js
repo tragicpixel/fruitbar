@@ -21,13 +21,14 @@ export default function useRecordEditor({ singular, api, empty, decode }) {
   const [busy, setBusy] = useState(Boolean(id));
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [conflict, setConflict] = useState(false);
   const [loaded, setLoaded] = useState(!id);
   const [revision, setRevision] = useState(0);
   const userId = claims.UserID;
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    setError(''); setRecord(null); setLoaded(!id); setForm(empty({ UserID: userId }));
+    setError(''); setConflict(false); setRecord(null); setLoaded(!id); setForm(empty({ UserID: userId }));
     if (!id) { setBusy(false); return () => controller.abort(); }
     if (!positiveInteger(id)) { setError('The ID must be a positive integer.'); setBusy(false); return () => controller.abort(); }
     setBusy(true);
@@ -41,9 +42,15 @@ export default function useRecordEditor({ singular, api, empty, decode }) {
     return () => { active = false; controller.abort(); };
   }, [id, token, singular, api, empty, decode, userId, revision]);
   async function save(data) {
+    if (busy || conflict || !loaded) return;
+    if (id && (!Number.isSafeInteger(record?.version) || record.version < 1)) {
+      setError('The record has no usable version. Reload before saving.');
+      setConflict(true);
+      return;
+    }
     setBusy(true); setError(''); setMessage('');
     try {
-      const response = id ? await api.update(token, { ...data, ID: Number(id) }) : await api.create(token, data);
+      const response = id ? await api.update(token, { ...data, ID: Number(id), version: record.version }) : await api.create(token, data);
       if (!mounted.current || currentContext.current !== context) return;
       const item = response.data?.[0];
       if (!item?.ID) throw new Error('The server did not return the saved record. Refresh before trying again.');
@@ -51,12 +58,16 @@ export default function useRecordEditor({ singular, api, empty, decode }) {
       setMessage(`Successfully ${id ? 'updated' : 'created'} ${singular} ${item.ID}.`);
       if (!id) navigate(`/${singular}?id=${item.ID}`, { replace: true });
     } catch (error) {
-      if (mounted.current && currentContext.current === context) setError(error.message || `Could not save ${singular}.`);
+      if (mounted.current && currentContext.current === context) {
+        setError(error.message || `Could not save ${singular}.`);
+        if (error.status === 409 && error.kind === 'edit_conflict') setConflict(true);
+      }
     } finally {
       if (mounted.current && currentContext.current === context) setBusy(false);
     }
   }
   async function remove() {
+    if (busy || conflict || !loaded) return;
     if (!window.confirm(`Delete ${singular} ${id}? This cannot be undone.`)) return;
     setBusy(true); setError(''); setMessage('');
     try {
@@ -68,8 +79,12 @@ export default function useRecordEditor({ singular, api, empty, decode }) {
       if (mounted.current && currentContext.current === context) setBusy(false);
     }
   }
-  return { id, token, claims, record, form, setForm, busy, error, setError, message, loaded, save, remove,
+  return { id, token, claims, record, form, setForm, busy, error, setError, message, loaded, conflict, save, remove,
     reset: () => { setForm(record ? decode(record) : empty(claims)); setError(''); setMessage(''); },
-    reload: () => setRevision(value => value + 1),
+    reload: () => {
+      if (conflict && !window.confirm('Reload the latest saved record? Your unsaved changes will be discarded.')) return;
+      setMessage('');
+      setRevision(value => value + 1);
+    },
   };
 }

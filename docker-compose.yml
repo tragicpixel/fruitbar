@@ -12,6 +12,8 @@ x-api-defaults: &api-defaults
   depends_on:
     sqldb:
       condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
   environment: *api-environment
   restart: unless-stopped
   logging:
@@ -21,6 +23,16 @@ x-api-defaults: &api-defaults
       max-file: '3'
 
 services:
+  migrate:
+    image: fruitbar/migrate:${TAG:-local}
+    build:
+      context: .
+      dockerfile: cmd/migrate/Dockerfile
+    environment: *api-environment
+    depends_on:
+      sqldb:
+        condition: service_healthy
+    restart: 'no'
   fruitbar-ui:
     image: fruitbar/ui:${TAG:-local}
     build:
@@ -85,7 +97,7 @@ services:
     volumes:
       - fruitbar-demo-v2:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
       timeout: 3s
       retries: 12

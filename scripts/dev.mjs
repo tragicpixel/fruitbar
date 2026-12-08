@@ -32,9 +32,10 @@ function run(command, args, options = {}) {
   });
 }
 try {
-  for (const service of ['orders', 'users', 'products']) {
+  for (const service of ['migrate', 'orders', 'users', 'products']) {
     await run('go', ['build', '-mod=mod', '-o', join(bin, service + extension), `./cmd/${service}`]);
   }
+  if (!stopping) await run(join(bin, 'migrate' + extension), []);
   if (!stopping) {
     await Promise.all([
       ...['orders', 'users', 'products'].map(service => run(join(bin, service + extension), [])),

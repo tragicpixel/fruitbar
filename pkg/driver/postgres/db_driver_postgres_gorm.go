@@ -52,10 +52,10 @@ func OpenConnection(config *PostgresConnectionConfig) (*driver.DB, error) {
 }
 
 // SetupTables checks schema presence. Runtime services never drop or recreate tables.
-// Apply database/create_and_init.sql explicitly when creating a new demo database.
+// Run cmd/migrate first; Compose and scripts/dev.mjs do this before starting APIs.
 func SetupTables(db *driver.DB, object interface{}, init bool) error {
 	if !db.Postgres.Migrator().HasTable(object) {
-		return fmt.Errorf("database schema is missing; initialize a fresh database with database/create_and_init.sql")
+		return fmt.Errorf("database schema is missing; run the migration command before starting the APIs")
 	}
 	statement := &gorm.Statement{DB: db.Postgres}
 	if err := statement.Parse(object); err != nil {
@@ -63,7 +63,7 @@ func SetupTables(db *driver.DB, object interface{}, init bool) error {
 	}
 	for _, column := range statement.Schema.DBNames {
 		if !db.Postgres.Migrator().HasColumn(object, column) {
-			return fmt.Errorf("database schema is outdated: %s.%s is missing; use a fresh demo database", statement.Schema.Table, column)
+			return fmt.Errorf("database schema is outdated: %s.%s is missing; run the migration command", statement.Schema.Table, column)
 		}
 	}
 	return nil

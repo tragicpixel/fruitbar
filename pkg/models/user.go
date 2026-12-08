@@ -14,6 +14,7 @@ import (
 // User holds information about a given user account.
 type User struct {
 	gorm.Model
+	Version  int64  `json:"version" gorm:"not null;default:1"`
 	Name     string `json:"name" gorm:"uniqueIndex;not null"`
 	Password string `json:"password"`
 	Role     string `json:"role"`
@@ -24,9 +25,10 @@ type User struct {
 func (u User) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		gorm.Model
-		Name string `json:"name"`
-		Role string `json:"role"`
-	}{u.Model, u.Name, u.Role})
+		Version int64  `json:"version"`
+		Name    string `json:"name"`
+		Role    string `json:"role"`
+	}{u.Model, u.Version, u.Name, u.Role})
 }
 
 // PasswordFmtReqMsg returns an array of strings containing all the formatting requirements for setting a password, where each item is a requirement.

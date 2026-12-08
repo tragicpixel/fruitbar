@@ -13,6 +13,7 @@ import (
 // Product represents a product that can be purchased in individual units and added as items to an order.
 type Product struct {
 	gorm.Model
+	Version int64 `json:"version" gorm:"not null;default:1"`
 	// Name of the product.
 	Name string `json:"name"`
 	// Optional display symbol; emoji may contain multiple Unicode code points.

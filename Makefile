@@ -1,4 +1,4 @@
-.PHONY: setup test test-go test-ui test-e2e build run stop
+.PHONY: setup test test-go test-ui test-e2e build migrate run stop
 NPM := npm
 ifeq ($(OS),Windows_NT)
 NPM := npm.cmd
@@ -23,6 +23,9 @@ test-e2e:
 build:
 	go build -mod=mod ./cmd/...
 	cd fruitbar-ui && $(NPM) run build
+
+migrate:
+	docker compose run --build --rm migrate
 
 run:
 	docker compose up --build -d --wait

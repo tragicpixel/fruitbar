@@ -15,6 +15,12 @@ info:
     Every documented path also accepts unauthenticated OPTIONS with status 200
     and CORS headers. Unsupported methods return 405, which may have no JSON body.
 
+    Users, products, and orders expose a positive integer version. Every PUT,
+    including partial updates, must send the version from the last read. A stale
+    version returns 409 with error.kind=edit_conflict and changes nothing. Reload
+    the record before retrying. Successful writes increment version once; creates
+    start at 1. Deletes retain their existing reference and permission checks.
+
     GET collections return HTTP 200, including empty pages. The optional id query
     switches to single-record lookup (still a one-element data array) and takes
     precedence over all list parameters, which are ignored for single-record reads.
@@ -132,7 +138,7 @@ paths:
             schema:
               allOf:
                 - {$ref: '#/components/schemas/UserWrite'}
-                - required: [id]
+                - required: [id, version]
                   properties:
                     id: {type: integer, minimum: 1}
       responses:
@@ -219,7 +225,7 @@ paths:
             schema:
               allOf:
                 - {$ref: '#/components/schemas/ProductWrite'}
-                - required: [ID]
+                - required: [ID, version]
                   properties:
                     ID: {type: integer, minimum: 1}
       responses:
@@ -228,6 +234,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '500': {$ref: '#/components/responses/ServerError'}
@@ -314,7 +321,7 @@ paths:
             schema:
               allOf:
                 - {$ref: '#/components/schemas/OrderWrite'}
-                - required: [ID]
+                - required: [ID, version]
                   properties:
                     ID: {type: integer, minimum: 1}
       responses:
@@ -323,6 +330,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '500': {$ref: '#/components/responses/ServerError'}
@@ -521,6 +529,7 @@ components:
       properties:
         code: {type: integer}
         message: {type: string}
+        kind: {type: string, description: Present as edit_conflict for stale versions; other errors omit this field.}
         errors:
           type: [array, 'null']
           items:
@@ -543,11 +552,17 @@ components:
         UpdatedAt: {type: string, format: date-time, readOnly: true}
         DeletedAt: {type: [string, 'null'], format: date-time, readOnly: true, description: Normally null; current CRUD uses hard deletion.}
     Role: {type: string, enum: [customer, employee, admin]}
+    Version:
+      type: integer
+      minimum: 1
+      maximum: 9007199254740991
+      description: Current record revision. Required for every PUT, even when fields selects a subset; cannot be changed through fields. Creates assign 1.
     UserWrite:
       type: object
       additionalProperties: false
       properties:
         id: {type: integer, minimum: 0, description: Required and positive for updates. Go JSON decoding also accepts ID.}
+        version: {$ref: '#/components/schemas/Version'}
         name: {type: string, minLength: 1, description: Trimmed; 1-100 UTF-8 bytes. Must be unique.}
         password:
           type: string
@@ -559,8 +574,9 @@ components:
       allOf:
         - {$ref: '#/components/schemas/Record'}
         - type: object
-          required: [name, role]
+          required: [name, role, version]
           properties:
+            version: {$ref: '#/components/schemas/Version'}
             name: {type: string}
             role: {$ref: '#/components/schemas/Role'}
       description: No plaintext password or password hash is serialized.
@@ -569,6 +585,7 @@ components:
       additionalProperties: false
       properties:
         ID: {type: integer, minimum: 0}
+        version: {$ref: '#/components/schemas/Version'}
         name: {type: string, minLength: 1, description: Must contain non-whitespace text; at most 100 UTF-8 bytes.}
         symbol: {type: string, maxLength: 16, description: Optional Unicode/emoji display symbol; multiple code points are supported.}
         price: {type: number, minimum: 0.01, maximum: 1000000, multipleOf: 0.01, description: Price in dollars.}
@@ -580,8 +597,9 @@ components:
       allOf:
         - {$ref: '#/components/schemas/Record'}
         - type: object
-          required: [name, symbol, price, numInStock]
+          required: [name, symbol, price, numInStock, version]
           properties:
+            version: {$ref: '#/components/schemas/Version'}
             name: {type: string}
             symbol: {type: string}
             price: {type: number}
@@ -603,6 +621,7 @@ components:
       additionalProperties: false
       properties:
         ID: {type: integer, minimum: 0}
+        version: {$ref: '#/components/schemas/Version'}
         ownerid: {type: integer, minimum: 1}
         items:
           type: array
@@ -625,8 +644,9 @@ components:
       allOf:
         - {$ref: '#/components/schemas/Record'}
         - type: object
-          required: [ownerid, items, paymentinfo, taxrate, subtotal, tax, total]
+          required: [ownerid, items, paymentinfo, taxrate, subtotal, tax, total, version]
           properties:
+            version: {$ref: '#/components/schemas/Version'}
             ownerid: {type: integer, minimum: 1}
             items: {type: array, items: {$ref: '#/components/schemas/OrderItem'}}
             paymentinfo: {$ref: '#/components/schemas/PaymentInfo'}
@@ -703,7 +723,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorEnvelope'}
     Conflict:
-      description: Duplicate username, user owns orders, or product is referenced by an order.
+      description: Duplicate username, protected references, or a stale record version. Stale edits include error.kind=edit_conflict and leave the record unchanged.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorEnvelope'}

@@ -32,6 +32,7 @@ func NewUserHandler(db *driver.DB) *User {
 // Explicit input fields prevent clients from changing timestamps or database metadata.
 type userWriteRequest struct {
 	ID       uint   `json:"id"`
+	Version  int64  `json:"version"`
 	Name     string `json:"name"`
 	Password string `json:"password"`
 	Role     string `json:"role"`
@@ -44,7 +45,7 @@ func readUserRequest(w http.ResponseWriter, r *http.Request) (*models.User, bool
 		json.WriteErrorResponse(w, response.Error.Code, response.Error.Message)
 		return nil, false
 	}
-	return &models.User{Model: gorm.Model{ID: input.ID}, Name: strings.TrimSpace(input.Name), Password: input.Password, Role: input.Role}, true
+	return &models.User{Model: gorm.Model{ID: input.ID}, Version: input.Version, Name: strings.TrimSpace(input.Name), Password: input.Password, Role: input.Role}, true
 }
 
 func (h *User) requireAdmin(w http.ResponseWriter, r *http.Request) *models.JwtClaim {
@@ -62,6 +63,8 @@ func (h *User) requireAdmin(w http.ResponseWriter, r *http.Request) *models.JwtC
 
 func writeUserRepoError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, repository.ErrConflict):
+		json.WriteEditConflict(w)
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		json.WriteErrorResponse(w, http.StatusNotFound, "User not found")
 	case errors.Is(err, userrepo.ErrUsernameExists), errors.Is(err, userrepo.ErrUserHasOrders):
@@ -169,6 +172,10 @@ func (h *User) UpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if user.ID == 0 {
 		json.WriteErrorResponse(w, http.StatusBadRequest, "id must be a positive integer")
+		return
+	}
+	if err := models.ValidateVersion(user.Version); err != nil {
+		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	fields := []string{"name", "password", "role"}

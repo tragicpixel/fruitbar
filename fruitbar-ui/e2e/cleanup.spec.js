@@ -4,23 +4,30 @@ import { test as cleanupTest, expect } from './fixtures.js';
 // keeps its independently observed IDs out of the cleanup implementation.
 const test = cleanupTest.extend({
   audit: [async ({ request }, use) => {
-    const login = await request.post('/api/users/login', { data: { name: 'admin', password: 'DemoAdmin1!' } });
+    const login = await request.post('/api/users/login', { data: { name: 'admin', password: 'DemoAdmin1!' }, timeout: 5_000 });
     expect(login.status()).toBe(200);
     const { token } = await login.json();
     expect(typeof token).toBe('string');
-    const options = { headers: { Authorization: `Bearer ${token}` }, timeout: 5_000 };
+    const options = { headers: { Authorization: `Bearer ${token}` }, timeout: 3_000 };
+    const withinDeadline = deadline => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error('Audit phase deadline exceeded');
+      return { ...options, timeout: Math.min(3_000, remaining) };
+    };
     const audit = { created: [], options };
     try {
       await use(audit);
     } finally {
       try {
+        const checkDeadline = Date.now() + 20_000;
         for (const entry of audit.created) {
-          const response = await request.get(`/api/${entry.resource}?id=${entry.id}`, options);
+          const response = await request.get(`/api/${entry.resource}?id=${entry.id}`, withinDeadline(checkDeadline));
           expect.soft(response.status(), `${entry.resource} ${entry.id}: ${entry.keep ? 'decoy must survive' : 'fixture must delete committed write'}`)
             .toBe(entry.keep ? 200 : 404);
         }
       } finally {
         // Keep red-before-fix runs clean too, but only after checking the fixture.
+        const cleanupDeadline = Date.now() + 50_000;
         for (const resource of ['orders', 'products']) {
           for (const entry of audit.created.filter(entry => entry.resource === resource)) {
             try {
@@ -28,7 +35,7 @@ const test = cleanupTest.extend({
                 expect.soft(false, 'Audit refused an invalid record ID').toBe(true);
                 continue;
               }
-              const response = await request.get(`/api/${resource}?id=${entry.id}`, options);
+              const response = await request.get(`/api/${resource}?id=${entry.id}`, withinDeadline(cleanupDeadline));
               if (response.status() === 404) continue;
               expect.soft(response.status(), `Audit read ${resource} ${entry.id}`).toBe(200);
               if (response.status() !== 200) continue;
@@ -38,9 +45,9 @@ const test = cleanupTest.extend({
                 : record.ownerid === entry.ownerid && record.items?.length === 1 && record.items[0].productid === entry.productid);
               expect.soft(owned, `Audit refused an unrelated ${resource} record`).toBe(true);
               if (!owned) continue;
-              const deleted = await request.delete(`/api/${resource}?id=${entry.id}`, options);
+              const deleted = await request.delete(`/api/${resource}?id=${entry.id}`, withinDeadline(cleanupDeadline));
               expect.soft(deleted.status(), `Audit fallback deletion of ${resource} ${entry.id}`).toBe(200);
-              expect.soft((await request.get(`/api/${resource}?id=${entry.id}`, options)).status()).toBe(404);
+              expect.soft((await request.get(`/api/${resource}?id=${entry.id}`, withinDeadline(cleanupDeadline))).status()).toBe(404);
             } catch {
               expect.soft(false, `Audit could not confirm fallback cleanup of ${resource} ${entry.id}`).toBe(true);
             }
@@ -48,7 +55,7 @@ const test = cleanupTest.extend({
         }
       }
     }
-  }, { auto: true, timeout: 60_000 }],
+  }, { auto: true, timeout: 90_000 }],
 });
 
 async function login(page) {
@@ -68,7 +75,7 @@ async function fillProduct(page, name) {
 
 async function decoyProduct(request, audit, name) {
   const response = await request.post('/api/products', {
-    ...audit.options, data: { name, symbol: '', price: 1.25, numInStock: 10 },
+    ...audit.options, data: { name, symbol: '🍎', price: 1.25, numInStock: 10 },
   });
   expect(response.status()).toBe(201);
   const record = (await response.json()).data[0];

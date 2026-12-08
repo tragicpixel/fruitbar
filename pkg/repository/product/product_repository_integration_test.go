@@ -33,8 +33,13 @@ func TestProductUpdatesAndCursorOrdering(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Price = 20
+	p.Version = updated.Version
 	if _, err := repo.Update(p, []string{"price"}); err == nil {
 		t.Fatal("database update error was swallowed")
+	}
+	persisted, err := repo.GetByID(p.ID)
+	if err != nil || persisted.Version != updated.Version || persisted.Price != updated.Price {
+		t.Fatalf("failed write advanced version or changed price: %v", err)
 	}
 	if _, err := repo.Update(p, []string{"ID"}); err == nil {
 		t.Fatal("accepted non-editable field")

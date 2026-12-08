@@ -40,6 +40,8 @@ func (h *Product) canWrite(w http.ResponseWriter, r *http.Request) bool {
 }
 func (h *Product) writeError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, repository.ErrConflict):
+		json.WriteEditConflict(w)
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		json.WriteErrorResponse(w, http.StatusNotFound, productNotFoundMsg)
 	case errors.Is(err, productrepo.ErrInUse):
@@ -122,6 +124,10 @@ func (h *Product) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	if product.ID == 0 {
 		json.WriteErrorResponse(w, http.StatusBadRequest, "ID must be greater than zero")
+		return
+	}
+	if err := models.ValidateVersion(product.Version); err != nil {
+		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	var fields []string

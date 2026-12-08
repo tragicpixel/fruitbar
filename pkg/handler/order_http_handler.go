@@ -36,6 +36,7 @@ type orderItemInput struct {
 }
 type orderInput struct {
 	ID          uint                `json:"ID"`
+	Version     int64               `json:"version"`
 	OwnerID     *uint               `json:"ownerid"`
 	Items       *[]*orderItemInput  `json:"items"`
 	PaymentInfo *models.PaymentInfo `json:"paymentinfo"`
@@ -85,6 +86,8 @@ func (h *Order) client(w http.ResponseWriter, r *http.Request) *models.JwtClaim 
 }
 func (h *Order) writeError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, repository.ErrConflict):
+		json.WriteEditConflict(w)
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		json.WriteErrorResponse(w, http.StatusNotFound, orderNotFoundMsg)
 	case errors.Is(err, orderrepo.ErrForbidden):
@@ -196,6 +199,10 @@ func (h *Order) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, http.StatusBadRequest, "ID must be greater than zero")
 		return
 	}
+	if err := models.ValidateVersion(input.Version); err != nil {
+		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	stored, err := h.repo.GetByID(input.ID)
 	if err != nil {
 		h.writeError(w, err)
@@ -211,6 +218,7 @@ func (h *Order) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	order := models.Order{TaxRate: h.taxRate}
 	order.ID = input.ID
+	order.Version = input.Version
 	if err := input.apply(&order, fields); err != nil {
 		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 		return

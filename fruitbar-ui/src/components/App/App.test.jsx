@@ -1,11 +1,12 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import App from './App';
 const timestamp = '2026-12-08T10:00:00Z';
-const product = { ID: 7, name: 'Apple', symbol: '🍎', price: 1.25, numInStock: 100, CreatedAt: timestamp, UpdatedAt: timestamp };
-const user = { ID: 23, name: 'Customer Twenty Three', role: 'customer', CreatedAt: timestamp, UpdatedAt: timestamp };
-const order = { ID: 8, ownerid: 1, paymentinfo: { cash: false }, items: [{ productid: 7, quantity: 2, unitprice: 1.25 }], subtotal: 2.5, tax: 0.13, total: 2.63, CreatedAt: timestamp, UpdatedAt: timestamp };
+const product = { ID: 7, version: 1, name: 'Apple', symbol: '🍎', price: 1.25, numInStock: 100, CreatedAt: timestamp, UpdatedAt: timestamp };
+const user = { ID: 23, version: 1, name: 'Customer Twenty Three', role: 'customer', CreatedAt: timestamp, UpdatedAt: timestamp };
+const order = { ID: 8, version: 1, ownerid: 1, paymentinfo: { cash: false }, items: [{ productid: 7, quantity: 2, unitprice: 1.25 }], subtotal: 2.5, tax: 0.13, total: 2.63, CreatedAt: timestamp, UpdatedAt: timestamp };
 function response(body, status = 200, range) {
   return { ok: status < 400, status, headers: new Headers(range ? { 'Content-Range': range } : {}), json: async () => body };
 }
@@ -65,11 +66,14 @@ it('loads the requested user, resets edits, and blocks mismatched passwords', as
   fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'Different1!' } });
   fireEvent.click(screen.getByRole('button', { name: 'Update user' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Passwords must match.');
+  expect(screen.getByLabelText('Confirm password')).toHaveFocus();
+  expect(screen.getByLabelText('Confirm password')).toHaveAccessibleDescription('Passwords must match.');
+  expect(screen.getByLabelText('Confirm password')).toHaveAttribute('aria-invalid', 'true');
   expect(requests('PUT')).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Reset changes' }));
   fireEvent.click(screen.getByRole('button', { name: 'Update user' }));
   await waitFor(() => expect(requests('PUT')).toHaveLength(1));
-  expect(JSON.parse(requests('PUT')[0][1].body)).toEqual({ ID: 23, name: user.name, role: 'customer' });
+  expect(JSON.parse(requests('PUT')[0][1].body)).toEqual({ ID: 23, version: 1, name: user.name, role: 'customer' });
   await screen.findByText('Successfully updated user 23.');
 });
 
@@ -151,7 +155,7 @@ it('loads order items, resets item changes, recovers from save failure, and dele
   fireEvent.click(screen.getByRole('button', { name: 'Update order' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Not enough stock.');
   expect(screen.getByRole('button', { name: 'Update order' })).toBeEnabled();
-  expect(JSON.parse(requests('PUT')[0][1].body)).toEqual({ ID: 8, ownerid: 1, items: [{ productid: 7, quantity: 3 }], paymentinfo: { cash: false } });
+  expect(JSON.parse(requests('PUT')[0][1].body)).toEqual({ ID: 8, version: 1, ownerid: 1, items: [{ productid: 7, quantity: 3 }], paymentinfo: { cash: false } });
   fireEvent.click(screen.getByRole('button', { name: 'Delete order' }));
   await screen.findByRole('heading', { name: 'Orders' });
   expect(requests('DELETE')[0][0]).toBe('/api/orders?id=8');
@@ -244,4 +248,137 @@ it('logs in successfully and uses the shared session for subsequent API calls', 
   await screen.findByText('Apple');
   expect(JSON.parse(localStorage.getItem('token'))).toBe(token);
   expect(fetch.mock.calls[1][1].headers.Authorization).toBe(`Bearer ${token}`);
+});
+
+it('lets keyboard users reach login controls and focuses described errors before making a request', async () => {
+  localStorage.clear();
+  start('/products', () => response({}));
+  const keyboard = userEvent.setup();
+  await keyboard.tab();
+  expect(screen.getByLabelText('Username')).toHaveFocus();
+  await keyboard.tab();
+  expect(screen.getByLabelText('Password')).toHaveFocus();
+  await keyboard.tab();
+  expect(screen.getByRole('button', { name: 'Log in' })).toHaveFocus();
+  await keyboard.keyboard('{Enter}');
+  expect(screen.getByLabelText('Username')).toHaveFocus();
+  expect(screen.getByLabelText('Username')).toHaveAccessibleDescription('Enter your username.');
+  expect(screen.getByLabelText('Password')).toHaveAccessibleDescription('Enter your password.');
+  expect(fetch).not.toHaveBeenCalled();
+  await keyboard.type(screen.getByLabelText('Username'), 'admin');
+  expect(screen.getByLabelText('Username')).not.toHaveAttribute('aria-invalid');
+});
+
+it('associates every product error with its input and clears errors on correction or reset', async () => {
+  start('/product?id=7', () => response({ data: [product] }));
+  await screen.findByDisplayValue('Apple');
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' ' } });
+  fireEvent.change(screen.getByLabelText('Price ($)'), { target: { value: '1.001' } });
+  fireEvent.change(screen.getByLabelText('Stock'), { target: { value: '-1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Update product' }));
+  expect(screen.getByLabelText('Name')).toHaveFocus();
+  expect(screen.getByLabelText('Name')).toHaveAccessibleDescription('Enter a name.');
+  expect(screen.getByLabelText('Price ($)')).toHaveAccessibleDescription(/at most two decimal places/);
+  expect(screen.getByLabelText('Stock')).toHaveAccessibleDescription(/Stock is a manual count.*Stock must be a non-negative whole number/);
+  expect(requests('PUT')).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Apple' } });
+  expect(screen.getByLabelText('Name')).not.toHaveAttribute('aria-invalid');
+  fireEvent.click(screen.getByRole('button', { name: 'Reset changes' }));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Price ($)')).not.toHaveAttribute('aria-describedby');
+  expect(screen.getByLabelText('Stock')).toHaveAccessibleDescription('Stock is a manual count. Creating an order does not change it.');
+});
+
+it('keeps password guidance associated when showing a UTF-8 length error', async () => {
+  start('/user?id=23', () => response({ data: [user] }));
+  await screen.findByDisplayValue(user.name);
+  const password = `${'é'.repeat(36)}1!`;
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: password } });
+  fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: password } });
+  fireEvent.click(screen.getByRole('button', { name: 'Update user' }));
+  expect(screen.getByLabelText('Password')).toHaveFocus();
+  expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(/Non-ASCII characters can use more than one byte.*Password must contain 8–72 UTF-8 bytes/);
+  expect(requests('PUT')).toHaveLength(0);
+});
+
+it('focuses add-item and saved-quantity errors and gives order rows proper headings', async () => {
+  start('/order', () => response({ data: [product] }));
+  await screen.findByRole('option', { name: '🍎 Apple' });
+  fireEvent.click(screen.getByRole('button', { name: 'Create order' }));
+  expect(screen.getByLabelText('Product')).toHaveFocus();
+  expect(screen.getByLabelText('Product')).toHaveAccessibleDescription('Add at least one item.');
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '7' } });
+  fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: '0' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+  expect(screen.getByLabelText('Quantity to add')).toHaveFocus();
+  expect(screen.getByLabelText('Quantity to add')).toHaveAccessibleDescription('Quantity must be a whole number from 1 to 1000000.');
+  fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: '2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+  expect(screen.getByRole('rowheader', { name: '🍎 Apple' })).toHaveAttribute('scope', 'row');
+  expect(screen.getByRole('region', { name: 'Order items' })).toHaveAttribute('tabindex', '0');
+  expect(screen.getByRole('columnheader', { name: 'Quantity' })).toHaveAttribute('scope', 'col');
+  fireEvent.change(screen.getByLabelText('Quantity for Apple'), { target: { value: '0' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create order' }));
+  expect(screen.getByLabelText('Quantity for Apple')).toHaveFocus();
+  expect(screen.getByLabelText('Quantity for Apple')).toHaveAccessibleDescription('Quantity must be a whole number from 1 to 1000000.');
+  expect(requests('POST')).toHaveLength(0);
+});
+
+it('preserves existing order errors while validating and adding another product', async () => {
+  const banana = { ...product, ID: 9, name: 'Banana', symbol: '🍌' };
+  start('/order', () => response({ data: [product, banana] }));
+  await screen.findByRole('option', { name: '🍎 Apple' });
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+  fireEvent.change(screen.getByLabelText('Quantity for Apple'), { target: { value: '0' } });
+  fireEvent.change(screen.getByLabelText('Owner ID'), { target: { value: '0' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create order' }));
+  expect(screen.getByLabelText('Quantity for Apple')).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByLabelText('Owner ID')).toHaveAttribute('aria-invalid', 'true');
+
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '9' } });
+  fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: '0' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+  expect(screen.getByLabelText('Quantity to add')).toHaveFocus();
+  expect(screen.getByLabelText('Quantity for Apple')).toHaveAccessibleDescription('Quantity must be a whole number from 1 to 1000000.');
+  expect(screen.getByLabelText('Owner ID')).toHaveAccessibleDescription('Owner ID must be a positive integer.');
+
+  fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: '2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+  expect(screen.getByLabelText('Quantity for Banana')).toHaveValue(2);
+  expect(screen.getByLabelText('Quantity to add')).not.toHaveAttribute('aria-invalid');
+  expect(screen.getByLabelText('Quantity for Apple')).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByLabelText('Quantity for Apple')).toHaveAccessibleDescription('Quantity must be a whole number from 1 to 1000000.');
+  expect(screen.getByLabelText('Owner ID')).toHaveAttribute('aria-invalid', 'true');
+
+  // Adding to the invalid row itself can correct it; only that row's error should clear.
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+  expect(screen.getByLabelText('Quantity for Apple')).toHaveValue(1);
+  expect(screen.getByLabelText('Quantity for Apple')).not.toHaveAttribute('aria-invalid');
+  expect(screen.getByLabelText('Owner ID')).toHaveAccessibleDescription('Owner ID must be a positive integer.');
+  expect(requests('POST')).toHaveLength(0);
+});
+
+it('offers a described reload action for conflicting edits while preserving the editable draft', async () => {
+  let latest = product;
+  start('/product?id=7', (url, options) => options.method === 'PUT'
+    ? response({ error: { message: 'Another editor changed this product.', kind: 'edit_conflict' } }, 409)
+    : response({ data: [latest] }));
+  await screen.findByDisplayValue('Apple');
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'My draft' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Update product' }));
+  const reload = await screen.findByRole('button', { name: 'Reload latest' });
+  expect(reload).toHaveAccessibleDescription(/Reloading discards your unsaved changes/);
+  expect(screen.getByLabelText('Name')).toBeEnabled();
+  expect(screen.getByLabelText('Name')).toHaveValue('My draft');
+  expect(screen.getByRole('button', { name: 'Update product' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Delete product' })).toBeDisabled();
+  window.confirm.mockReturnValueOnce(false);
+  fireEvent.click(reload);
+  expect(screen.getByLabelText('Name')).toHaveValue('My draft');
+  latest = { ...product, version: 2, name: 'Latest saved apple' };
+  fireEvent.click(reload);
+  await screen.findByDisplayValue('Latest saved apple');
+  expect(screen.getByRole('button', { name: 'Update product' })).toBeEnabled();
 });

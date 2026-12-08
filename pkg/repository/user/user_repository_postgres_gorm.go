@@ -88,6 +88,7 @@ func userWriteError(err error) error {
 }
 
 func (r *PostgresUserRepo) Create(u *models.User) (uint, error) {
+	u.Version = 1
 	if err := r.DB.Create(u).Error; err != nil {
 		return 0, userWriteError(err)
 	}
@@ -97,6 +98,9 @@ func (r *PostgresUserRepo) Create(u *models.User) (uint, error) {
 func (r *PostgresUserRepo) Update(u *models.User, fields []string) (*models.User, error) {
 	if u.ID == 0 {
 		return nil, gorm.ErrRecordNotFound
+	}
+	if err := models.ValidateVersion(u.Version); err != nil {
+		return nil, err
 	}
 	if len(fields) == 0 {
 		fields = []string{"name", "password", "role"}
@@ -122,6 +126,10 @@ func (r *PostgresUserRepo) Update(u *models.User, fields []string) (*models.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&updated, u.ID).Error; err != nil {
 			return err
 		}
+		if updated.Version != u.Version || updated.Version >= models.MaxVersion {
+			return repository.ErrConflict
+		}
+		updates["version"] = updated.Version + 1
 		if len(updates) > 0 {
 			if err := tx.Model(&updated).Updates(updates).Error; err != nil {
 				return userWriteError(err)

@@ -47,6 +47,7 @@ function single(response) {
   check(Array.isArray(response.data) && response.data.length === 1, 'Expected exactly one returned record');
   const record = response.data[0];
   check(Number.isSafeInteger(record.ID) && record.ID > 0, 'Expected a positive record ID');
+  check(Number.isSafeInteger(record.version) && record.version > 0, 'Expected a positive record version');
   return record;
 }
 
@@ -85,10 +86,15 @@ try {
   const renamedUser = `${runName}-edited`;
   await request('users', {
     token: adminToken, method: 'PUT',
-    data: { id: user.ID, name: renamedUser, role: 'customer', password: '' },
+    data: { id: user.ID, version: user.version, name: renamedUser, role: 'customer', password: '' },
   });
+  const staleUser = await request('users', {
+    token: adminToken, method: 'PUT', expected: 409,
+    data: { ID: user.ID, version: user.version, name: `${runName}-stale`, role: 'employee', password: 'StalePassword1!' },
+  });
+  check(staleUser.error?.kind === 'edit_conflict', 'Stale user update was not rejected as an edit conflict');
   const persistedUser = await read('users', user.ID);
-  check(persistedUser.name === renamedUser && !Object.hasOwn(persistedUser, 'password'), 'User update/read failed');
+  check(persistedUser.name === renamedUser && persistedUser.role === 'customer' && persistedUser.version === user.version + 1 && !Object.hasOwn(persistedUser, 'password'), 'User update/read failed');
   const customerToken = await login(renamedUser, password); // Blank update must preserve the password.
 
   stage = 'disposable product CRUD and zero stock';
@@ -99,15 +105,20 @@ try {
   check(product.name === runName, 'Created product does not match this run');
   created.products = product.ID;
   await request('products', {
-    token: employeeToken, method: 'PUT', expected: 403, data: { ...productInput, ID: product.ID },
+    token: employeeToken, method: 'PUT', expected: 403, data: { ...productInput, ID: product.ID, version: product.version },
   });
-  await request('products', {
-    token: adminToken, method: 'PUT', data: { ...productInput, ID: product.ID, numInStock: 0 },
-  });
+  let updatedProduct = single(await request('products', {
+    token: adminToken, method: 'PUT', data: { ...productInput, ID: product.ID, version: product.version, numInStock: 0 },
+  }));
   check((await read('products', product.ID, customerToken)).numInStock === 0, 'Zero stock was not persisted');
-  await request('products?fields=numInStock', {
-    token: adminToken, method: 'PUT', data: { ID: product.ID, numInStock: 10 },
+  updatedProduct = single(await request('products?fields=numInStock', {
+    token: adminToken, method: 'PUT', data: { ID: product.ID, version: updatedProduct.version, numInStock: 10 },
+  }));
+  const staleProduct = await request('products?fields=numInStock', {
+    token: adminToken, method: 'PUT', expected: 409, data: { ID: product.ID, version: product.version, numInStock: 999 },
   });
+  check(staleProduct.error?.kind === 'edit_conflict', 'Stale partial product update was not rejected');
+  check((await read('products', product.ID)).numInStock === 10, 'Stale product update overwrote the saved stock');
 
   stage = 'disposable order CRUD and ownership';
   const orderInput = {
@@ -123,7 +134,7 @@ try {
   check(stored.items.length === 1 && stored.items[0].unitprice === 1.25, 'Order price snapshot is incorrect');
   await request(`orders?id=${order.ID}`, { token: seedCustomerToken, expected: 403 });
   await request('orders', {
-    token: seedCustomerToken, method: 'PUT', expected: 403, data: { ...orderInput, ID: order.ID },
+    token: seedCustomerToken, method: 'PUT', expected: 403, data: { ...orderInput, ID: order.ID, version: order.version },
   });
   const ownList = await request('orders?limit=1000', { token: customerToken });
   check(ownList.data.length === 1 && ownList.data[0].ID === order.ID && ownList.range?.endsWith('/1'), 'Customer order list or count is incorrect');
@@ -151,16 +162,21 @@ try {
 
   stage = 'order updates and preserved prices';
   await request('products?fields=price', {
-    token: adminToken, method: 'PUT', data: { ID: product.ID, price: 2 },
+    token: adminToken, method: 'PUT', data: { ID: product.ID, version: updatedProduct.version, price: 2 },
   });
   check((await read('orders', order.ID, customerToken)).total === 2.63, 'Product price edit changed an existing order');
-  await request('orders', {
+  const updatedOrder = single(await request('orders', {
     token: customerToken, method: 'PUT',
-    data: { ...orderInput, ID: order.ID, items: [{ productid: product.ID, quantity: 3 }] },
-  });
+    data: { ...orderInput, ID: order.ID, version: order.version, items: [{ productid: product.ID, quantity: 3 }] },
+  }));
   await request('orders?fields=paymentinfo', {
-    token: employeeToken, method: 'PUT', data: { ID: order.ID, paymentinfo: { cash: false } },
+    token: employeeToken, method: 'PUT', data: { ID: order.ID, version: updatedOrder.version, paymentinfo: { cash: false } },
   });
+  const staleOrder = await request('orders', {
+    token: customerToken, method: 'PUT', expected: 409,
+    data: { ...orderInput, ID: order.ID, version: order.version, items: [{ productid: product.ID, quantity: 999 }] },
+  });
+  check(staleOrder.error?.kind === 'edit_conflict', 'Stale order update was not rejected');
   stored = await read('orders', order.ID, customerToken);
   check(stored.subtotal === 3.75 && stored.tax === 0.19 && stored.total === 3.94, 'Updated order totals are incorrect');
   check(stored.items.length === 1 && stored.items[0].quantity === 3 && stored.items[0].unitprice === 1.25, 'Order item update or price snapshot failed');

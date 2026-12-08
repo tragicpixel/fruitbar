@@ -1,0 +1,7 @@
+-- Preserve every existing record while enabling optimistic concurrency checks.
+ALTER TABLE users ADD COLUMN version BIGINT NOT NULL DEFAULT 1
+    CHECK (version BETWEEN 1 AND 9007199254740991);
+ALTER TABLE products ADD COLUMN version BIGINT NOT NULL DEFAULT 1
+    CHECK (version BETWEEN 1 AND 9007199254740991);
+ALTER TABLE orders ADD COLUMN version BIGINT NOT NULL DEFAULT 1
+    CHECK (version BETWEEN 1 AND 9007199254740991);

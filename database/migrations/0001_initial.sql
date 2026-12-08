@@ -1,5 +1,4 @@
--- Bootstrap a NEW demo database. This is not an upgrade script for the 2022 schema.
-BEGIN;
+-- Initial demo schema. Applied only to an empty database; never rerun to reset data.
 CREATE TABLE users (
     id BIGSERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -56,4 +55,3 @@ INSERT INTO orders(owner_id, cash, tax_rate, subtotal, tax, total)
 SELECT id, TRUE, 0.05, 4.00, 0.20, 4.20 FROM users WHERE name = 'customer';
 INSERT INTO items(order_id, product_id, quantity, unit_price)
 SELECT o.id, p.id, 2, p.price FROM orders o CROSS JOIN products p WHERE p.name IN ('Apple', 'Banana');
-COMMIT;

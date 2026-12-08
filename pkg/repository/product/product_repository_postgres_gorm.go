@@ -55,10 +55,14 @@ func (r *PostgresProductRepo) GetByID(id uint) (*models.Product, error) {
 }
 func (r *PostgresProductRepo) Create(p *models.Product) (uint, error) {
 	p.Model = gorm.Model{}
+	p.Version = 1
 	err := r.DB.Create(p).Error
 	return p.ID, err
 }
 func (r *PostgresProductRepo) Update(p *models.Product, fields []string) (*models.Product, error) {
+	if err := models.ValidateVersion(p.Version); err != nil {
+		return nil, err
+	}
 	values := map[string]interface{}{}
 	if len(fields) == 0 {
 		fields = []string{"name", "symbol", "price", "numInStock"}
@@ -77,14 +81,24 @@ func (r *PostgresProductRepo) Update(p *models.Product, fields []string) (*model
 			return nil, fmt.Errorf("field %s is not editable", f)
 		}
 	}
-	result := r.DB.Model(&models.Product{}).Where("id = ?", p.ID).Updates(values)
-	if result.Error != nil {
-		return nil, result.Error
+	var updated models.Product
+	err := r.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&updated, p.ID).Error; err != nil {
+			return err
+		}
+		if updated.Version != p.Version || updated.Version >= models.MaxVersion {
+			return repository.ErrConflict
+		}
+		values["version"] = updated.Version + 1
+		if err := tx.Model(&updated).Updates(values).Error; err != nil {
+			return err
+		}
+		return tx.First(&updated, p.ID).Error
+	})
+	if err != nil {
+		return nil, err
 	}
-	if result.RowsAffected == 0 {
-		return nil, gorm.ErrRecordNotFound
-	}
-	return r.GetByID(p.ID)
+	return &updated, nil
 }
 func (r *PostgresProductRepo) Delete(id uint) error {
 	return r.DB.Transaction(func(tx *gorm.DB) error {

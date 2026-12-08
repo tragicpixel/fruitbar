@@ -40,6 +40,7 @@ jobs:
         run: |
           node scripts/setup-env.mjs
           docker compose up --build -d --wait --wait-timeout 180
+          docker compose run --rm migrate
           curl --fail http://localhost:3000/
           curl --fail http://localhost:3000/api/orders/health
           curl --fail http://localhost:3000/api/users/health
@@ -48,7 +49,7 @@ jobs:
       - name: Install Chromium for browser tests
         run: npx playwright install --with-deps chromium
         working-directory: fruitbar-ui
-      - name: Run the CRUD journey and cleanup regressions
+      - name: Run browser CRUD, cleanup, accessibility, and conflict tests
         run: npm run test:e2e
         working-directory: fruitbar-ui
       - name: Browser test report

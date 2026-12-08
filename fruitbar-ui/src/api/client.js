@@ -21,7 +21,10 @@ export async function request(resource, { token, method = 'GET', query, data, si
       if (response.status === 401 && resource !== 'users/login') {
         window.dispatchEvent(new Event('fruitbar:unauthorized'));
       }
-      throw new Error(body.error?.message || `Request failed (${response.status}).`);
+      const error = new Error(body.error?.message || `Request failed (${response.status}).`);
+      error.status = response.status;
+      error.kind = body.error?.kind;
+      throw error;
     }
     return { ...body, range: response.headers.get('Content-Range') };
   } catch (error) {

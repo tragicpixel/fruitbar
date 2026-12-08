@@ -1,6 +1,7 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from '../App/useToken';
 import ListProducts from '../ListProducts/ListProducts';
@@ -142,4 +143,38 @@ it.each(['offset=-1', 'sort=unknown', 'limit=0'])('recovers from an invalid URL 
   await screen.findByText('Apple');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(lastQuery()).toEqual({ offset: '0', limit: '21', sort: 'id', order: 'asc' });
+});
+
+it('connects invalid owner filters to their control, focuses them, and clears the error when corrected', async () => {
+  start('/orders', ListOrders, () => response([], 0));
+  await screen.findByText('No orders found.');
+  const owner = screen.getByLabelText('Owner ID');
+  fireEvent.change(owner, { target: { value: '-1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+  expect(owner).toHaveFocus();
+  expect(owner).toHaveAttribute('aria-invalid', 'true');
+  expect(owner).toHaveAccessibleDescription('Owner ID must be a positive integer.');
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.change(owner, { target: { value: '17' } });
+  expect(owner).not.toHaveAttribute('aria-invalid');
+  fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+  await waitFor(() => expect(lastQuery().owner_id).toBe('17'));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('exposes invalid URL controls and keyboard-accessible table scrolling with row and column headings', async () => {
+  start('/products?sort=unknown', ListProducts, () => response([apple], 1));
+  await screen.findByRole('alert');
+  expect(screen.getByLabelText('Sort by')).toHaveAccessibleDescription('Choose a valid sort field.');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  await screen.findByText('Apple');
+  expect(screen.getByLabelText('Sort by')).not.toHaveAttribute('aria-invalid');
+  expect(screen.getByRole('columnheader', { name: 'Product' })).toHaveAttribute('scope', 'col');
+  expect(screen.getByRole('rowheader', { name: '7' })).toHaveAttribute('scope', 'row');
+  screen.getByRole('button', { name: 'Refresh list' }).focus();
+  const keyboard = userEvent.setup();
+  await keyboard.tab();
+  expect(screen.getByRole('region', { name: 'Products table' })).toHaveFocus();
+  await keyboard.tab();
+  expect(screen.getByRole('link', { name: 'View / edit product 7' })).toHaveFocus();
 });

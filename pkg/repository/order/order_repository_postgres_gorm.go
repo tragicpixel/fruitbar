@@ -102,6 +102,7 @@ func prepare(tx *gorm.DB, o *models.Order, oldItems []*models.Item) error {
 func (r *PostgresOrderRepo) Create(o *models.Order) (uint, []uint, error) {
 	err := r.DB.Transaction(func(tx *gorm.DB) error {
 		o.Model = gorm.Model{}
+		o.Version = 1
 		if err := prepare(tx, o, nil); err != nil {
 			return err
 		}
@@ -117,6 +118,9 @@ func (r *PostgresOrderRepo) Create(o *models.Order) (uint, []uint, error) {
 	return o.ID, ids, nil
 }
 func (r *PostgresOrderRepo) Update(o *models.Order, fields []string, ownerID ...uint) (*models.Order, error) {
+	if err := models.ValidateVersion(o.Version); err != nil {
+		return nil, err
+	}
 	var updated models.Order
 	err := r.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Preload("Items").First(&updated, o.ID).Error; err != nil {
@@ -124,6 +128,9 @@ func (r *PostgresOrderRepo) Update(o *models.Order, fields []string, ownerID ...
 		}
 		if len(ownerID) > 0 && updated.OwnerID != ownerID[0] {
 			return ErrForbidden
+		}
+		if updated.Version != o.Version || updated.Version >= models.MaxVersion {
+			return repository.ErrConflict
 		}
 		oldItems := updated.Items
 		if len(fields) == 0 {
@@ -151,7 +158,7 @@ func (r *PostgresOrderRepo) Update(o *models.Order, fields []string, ownerID ...
 		if err := prepare(tx, &updated, oldItems); err != nil {
 			return err
 		}
-		values := map[string]interface{}{"owner_id": updated.OwnerID, "cash": updated.PaymentInfo.Cash, "tax_rate": updated.TaxRate, "subtotal": updated.Subtotal, "tax": updated.Tax, "total": updated.Total}
+		values := map[string]interface{}{"owner_id": updated.OwnerID, "cash": updated.PaymentInfo.Cash, "tax_rate": updated.TaxRate, "subtotal": updated.Subtotal, "tax": updated.Tax, "total": updated.Total, "version": updated.Version + 1}
 		// Items are replaced explicitly below so GORM cannot save them twice.
 		if err := tx.Model(&updated).Omit(clause.Associations).Updates(values).Error; err != nil {
 			return err

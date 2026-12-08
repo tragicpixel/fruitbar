@@ -60,6 +60,7 @@ func TestOrderTransactionsOwnershipAndPrices(t *testing.T) {
 		t.Fatal(err)
 	}
 	order.Items[0].Quantity = 7
+	order.Version = updated.Version
 	if _, err := repo.Update(order, []string{"items"}, owner.ID); err == nil {
 		t.Fatal("expected item insert failure")
 	}
@@ -67,7 +68,7 @@ func TestOrderTransactionsOwnershipAndPrices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.Total != 4.18 || len(stored.Items) != 1 || stored.Items[0].Quantity != 2 {
+	if stored.Version != updated.Version || stored.Total != 4.18 || len(stored.Items) != 1 || stored.Items[0].Quantity != 2 || stored.Items[0].ID != updated.Items[0].ID {
 		t.Fatalf("failed transaction changed saved order: %+v", stored)
 	}
 	if err := repo.Delete(order.ID, owner.ID); err != nil {

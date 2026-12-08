@@ -17,6 +17,7 @@ type PaymentInfo struct {
 // Order is an order with server-calculated prices and totals in dollars.
 type Order struct {
 	gorm.Model
+	Version     int64       `json:"version" gorm:"not null;default:1"`
 	OwnerID     uint        `json:"ownerid" gorm:"index;not null"`
 	Items       []*Item     `json:"items"`
 	PaymentInfo PaymentInfo `json:"paymentinfo" gorm:"embedded"`

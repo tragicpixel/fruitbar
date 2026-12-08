@@ -96,7 +96,7 @@ func TestUserUpdatePreservesBlankPasswordAndReturnsPersistedUser(t *testing.T) {
 	repo := &userHandlerRepo{stored: models.User{Model: gorm.Model{ID: 2, CreatedAt: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)}, Name: "old", Role: "customer", Password: "existing-private-hash"}}
 	handler := &User{repo: repo, jwtRepo: jwtrepo.NewJWTRepository()}
 	recorder := httptest.NewRecorder()
-	handler.UpdateUser(recorder, userTestRequest(t, "PUT", "/users", `{"id":2,"name":"new","password":"","role":"customer"}`, "admin"))
+	handler.UpdateUser(recorder, userTestRequest(t, "PUT", "/users", `{"id":2,"version":1,"name":"new","password":"","role":"customer"}`, "admin"))
 	if recorder.Code != 200 {
 		t.Fatalf("update failed: %d %s", recorder.Code, recorder.Body.String())
 	}
@@ -123,7 +123,8 @@ func TestUserMutationGuards(t *testing.T) {
 		status                int
 	}{
 		{"customer cannot grant self admin", "/users", `{"id":1,"name":"customer","role":"admin"}`, "customer", 403},
-		{"unknown selected field", "/users?fields=role,ID", `{"id":2,"role":"admin"}`, "admin", 400},
+		{"unknown selected field", "/users?fields=role,ID", `{"id":2,"version":1,"role":"admin"}`, "admin", 400},
+		{"version is not editable", "/users?fields=version", `{"id":2,"version":1}`, "admin", 400},
 		{"unknown body field", "/users", `{"id":2,"name":"new","role":"admin","CreatedAt":"2020-01-01T00:00:00Z"}`, "admin", 400},
 		{"zero id", "/users", `{"id":0,"name":"new","role":"admin"}`, "admin", 400},
 	} {

@@ -1,10 +1,18 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readSingleUser, readUsersPage, readUsersList, deleteUser } from './UserAPI';
 import { createOrder } from './OrderAPI';
+import { request } from './client';
 function response(body, status = 200) {
   return { ok: status < 400, status, headers: new Headers(), json: async () => body };
 }
 afterEach(() => vi.unstubAllGlobals());
+it('preserves the edit-conflict discriminator without retrying a write', async () => {
+  const fetch = vi.fn().mockResolvedValue(response({ error: { message: 'Reload the record.', kind: 'edit_conflict' } }, 409));
+  vi.stubGlobal('fetch', fetch);
+  await expect(request('products', { method: 'PUT', data: { ID: 7, version: 1 } }))
+    .rejects.toMatchObject({ status: 409, kind: 'edit_conflict', message: 'Reload the record.' });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
 it('sends real user id and cursor query parameters for reads and deletes', async () => {
   const fetch = vi.fn().mockResolvedValue(response({ data: [] }));
   vi.stubGlobal('fetch', fetch);

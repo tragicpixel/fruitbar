@@ -24,6 +24,7 @@ type Response struct {
 }
 type ErrorResponse struct {
 	Code    int                 `json:"code"`
+	Kind    string              `json:"kind,omitempty"`
 	Message string              `json:"message"`
 	Errors  []ErrorResponseItem `json:"errors"`
 }
@@ -128,4 +129,10 @@ func WriteErrorResponse(w http.ResponseWriter, status int, errMsg string, logMsg
 		log.Error(errMsg)
 	}
 	WriteResponse(w, status, NewResponseWithError(status, errMsg))
+}
+
+func WriteEditConflict(w http.ResponseWriter) {
+	WriteResponse(w, http.StatusConflict, Response{Error: &ErrorResponse{
+		Code: http.StatusConflict, Kind: "edit_conflict", Message: "This record changed since you loaded it. Reload the latest version before saving.",
+	}})
 }

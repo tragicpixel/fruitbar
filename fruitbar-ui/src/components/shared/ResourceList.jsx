@@ -2,19 +2,21 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import useToken from '../App/useToken';
 import { dateTime, positiveInteger } from '../../utils/format';
+import Field, { useFieldErrors } from './Field';
 
 const pageSizes = [20, 50, 100];
 const defaultSortOptions = [{ value: 'id', label: 'ID' }];
 const defaults = { q: '', role: '', owner_id: '', sort: 'id', order: 'asc', limit: '20' };
 
 function validate(options, sortOptions) {
-  if (!/^\d+$/.test(String(options.offset)) || !Number.isSafeInteger(Number(options.offset))) return 'Page offset must be a non-negative integer.';
-  if (!pageSizes.includes(Number(options.limit))) return 'Choose a page size of 20, 50, or 100.';
-  if (!sortOptions.some(option => option.value === options.sort)) return 'Choose a valid sort field.';
-  if (!['asc', 'desc'].includes(options.order)) return 'Choose ascending or descending order.';
-  if (options.role && !['admin', 'employee', 'customer'].includes(options.role)) return 'Choose a valid user role.';
-  if (options.owner_id && !positiveInteger(options.owner_id)) return 'Owner ID must be a positive integer.';
-  return '';
+  const issues = {};
+  if (!/^\d+$/.test(String(options.offset)) || !Number.isSafeInteger(Number(options.offset))) issues.offset = 'Page offset must be a non-negative integer.';
+  if (!pageSizes.includes(Number(options.limit))) issues.limit = 'Choose a page size of 20, 50, or 100.';
+  if (!sortOptions.some(option => option.value === options.sort)) issues.sort = 'Choose a valid sort field.';
+  if (!['asc', 'desc'].includes(options.order)) issues.order = 'Choose ascending or descending order.';
+  if (options.role && !['admin', 'employee', 'customer'].includes(options.role)) issues.role = 'Choose a valid user role.';
+  if (options.owner_id && !positiveInteger(options.owner_id)) issues.owner_id = 'Owner ID must be a positive integer.';
+  return issues;
 }
 
 function serialize(options) {
@@ -48,16 +50,16 @@ export default function ResourceList({ title, singular, readList, columns, eyebr
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [formError, setFormError] = useState('');
+  const validation = useFieldErrors(applied);
   const offset = Number(applied.offset);
   const limit = Number(applied.limit);
 
-  useEffect(() => { setDraft(applied); setFormError(''); }, [applied]);
+  useEffect(() => { setDraft(applied); }, [applied]);
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
     setError(''); setLoading(true); setRows([]); setTotal(null); setHasNext(false);
-    const issue = validate(applied, sortOptions);
+    const issue = Object.values(validate(applied, sortOptions))[0];
     if (issue) {
       setError(issue); setLoading(false);
       return () => controller.abort();
@@ -77,7 +79,7 @@ export default function ResourceList({ title, singular, readList, columns, eyebr
 
   function change(event) {
     const { name, value } = event.target;
-    setDraft(current => ({ ...current, [name]: value })); setFormError('');
+    setDraft(current => ({ ...current, [name]: value })); validation.clear(name);
   }
   function navigate(options) {
     const next = serialize(options);
@@ -87,14 +89,15 @@ export default function ResourceList({ title, singular, readList, columns, eyebr
   function apply(event) {
     event.preventDefault();
     const options = { ...draft, offset: '0' };
-    const issue = validate(options, sortOptions);
-    if (issue) { setFormError(issue); return; }
+    if (!validation.check(validate(options, sortOptions), event.currentTarget)) return;
     navigate(options);
   }
   function clear() {
-    setDraft(defaults); setFormError(''); navigate({ ...defaults, offset: '0' });
+    setDraft(defaults); validation.clearAll(); navigate({ ...defaults, offset: '0' });
   }
-  const errorMessage = formError || error;
+  const errorMessage = Object.values(validation.errors)[0] || error;
+  const appliedIssues = validate(applied, sortOptions);
+  const fieldError = name => validation.errors[name] || (draft[name] === applied[name] ? appliedIssues[name] : undefined);
   const displayedRange = rows.length ? `${offset + 1}–${offset + rows.length}` : '0';
   return <section className="list-card" aria-labelledby={`${singular}-list-title`}>
     <div className="section-heading">
@@ -105,27 +108,27 @@ export default function ResourceList({ title, singular, readList, columns, eyebr
       </div>
       {allowCreate && <Link className="button button-primary" to={`/${singular}`}>Create {singular}</Link>}
     </div>
-    <form className="list-toolbar" onSubmit={apply}>
+    <form className="list-toolbar" noValidate onSubmit={apply}>
       {searchable && <label className="search-field">Search {title.toLowerCase()}
         <input name="q" type="search" placeholder={`Search ${title.toLowerCase()} by name`} value={draft.q} onChange={change} />
       </label>}
-      {roleFilter && <label className="filter-field">Role
+      {roleFilter && <Field className="filter-field" id={`${singular}-filter-role`} label="Role" error={fieldError('role')}>
         <select name="role" value={draft.role} onChange={change}><option value="">All roles</option>
           {['customer', 'employee', 'admin'].map(role => <option key={role} value={role}>{role}</option>)}
         </select>
-      </label>}
-      {ownerFilter && <label className="filter-field">Owner ID
+      </Field>}
+      {ownerFilter && <Field className="filter-field" id={`${singular}-filter-owner`} label="Owner ID" error={fieldError('owner_id')}>
         <input name="owner_id" type="number" min="1" step="1" placeholder="All owners" value={draft.owner_id} onChange={change} />
-      </label>}
-      <label className="filter-field">Sort by<select name="sort" value={draft.sort} onChange={change}>
+      </Field>}
+      <Field className="filter-field" id={`${singular}-filter-sort`} label="Sort by" error={fieldError('sort')}><select name="sort" value={draft.sort} onChange={change}>
         {sortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select></label>
-      <label className="filter-field">Sort direction<select name="order" value={draft.order} onChange={change}>
+      </select></Field>
+      <Field className="filter-field" id={`${singular}-filter-direction`} label="Sort direction" error={fieldError('order')}><select name="order" value={draft.order} onChange={change}>
         <option value="asc">Ascending</option><option value="desc">Descending</option>
-      </select></label>
-      <label className="filter-field">Page size<select name="limit" value={draft.limit} onChange={change}>
+      </select></Field>
+      <Field className="filter-field" id={`${singular}-filter-limit`} label="Page size" error={fieldError('limit')}><select name="limit" value={draft.limit} onChange={change}>
         {pageSizes.map(size => <option key={size} value={size}>{size}</option>)}
-      </select></label>
+      </select></Field>
       <div className="list-toolbar-actions">
         <button className="button button-primary" type="submit">Apply filters</button>
         <button className="button button-secondary" type="button" onClick={clear}>Clear filters</button>
@@ -136,9 +139,10 @@ export default function ResourceList({ title, singular, readList, columns, eyebr
     {loading && <p className="status" role="status">Loading {title.toLowerCase()}…</p>}
     {!loading && !error && rows.length === 0 && <p className="empty-state">No {title.toLowerCase()} found.</p>}
     <div className="table-scroll" tabIndex="0" role="region" aria-label={`${title} table`}><table aria-label={`${title} list`}>
+      <caption className="sr-only">{title}: record details and available actions</caption>
       <thead><tr><th scope="col">ID</th>{columns.map(column => <th scope="col" key={column.label}>{column.label}</th>)}<th scope="col">Last updated</th><th scope="col">Actions</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.ID}>
-        <td>{row.ID}</td>{columns.map(column => <td key={column.label}>{column.render(row)}</td>)}
+        <th scope="row">{row.ID}</th>{columns.map(column => <td key={column.label}>{column.render(row)}</td>)}
         <td>{dateTime(row.UpdatedAt)}</td><td><Link className="table-action" to={`/${singular}?id=${row.ID}`}>View / edit {singular} {row.ID}</Link></td>
       </tr>)}</tbody>
     </table></div>

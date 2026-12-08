@@ -44,10 +44,10 @@ func TestOrderUpdateChecksPersistedOwnershipAndRejectsComputedFields(t *testing.
 		storedOwner uint
 		want        int
 	}{
-		{"forged owner", `{"ID":5,"ownerid":1,"items":[{"productid":2,"quantity":1}],"paymentinfo":{"cash":true}}`, 2, http.StatusForbidden},
-		{"client total", `{"ID":5,"ownerid":1,"total":0,"items":[{"productid":2,"quantity":1}],"paymentinfo":{"cash":true}}`, 1, http.StatusBadRequest},
-		{"null item", `{"ID":5,"ownerid":1,"items":[null],"paymentinfo":{"cash":true}}`, 1, http.StatusBadRequest},
-		{"card details", `{"ID":5,"ownerid":1,"items":[{"productid":2,"quantity":1}],"paymentinfo":{"cash":false,"cardinfo":{"cvv":"123"}}}`, 1, http.StatusBadRequest},
+		{"forged owner", `{"ID":5,"version":1,"ownerid":1,"items":[{"productid":2,"quantity":1}],"paymentinfo":{"cash":true}}`, 2, http.StatusForbidden},
+		{"client total", `{"ID":5,"version":1,"ownerid":1,"total":0,"items":[{"productid":2,"quantity":1}],"paymentinfo":{"cash":true}}`, 1, http.StatusBadRequest},
+		{"null item", `{"ID":5,"version":1,"ownerid":1,"items":[null],"paymentinfo":{"cash":true}}`, 1, http.StatusBadRequest},
+		{"card details", `{"ID":5,"version":1,"ownerid":1,"items":[{"productid":2,"quantity":1}],"paymentinfo":{"cash":false,"cardinfo":{"cvv":"123"}}}`, 1, http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &orderTestRepo{saved: &models.Order{Model: gorm.Model{ID: 5}, OwnerID: tc.storedOwner}}
@@ -68,7 +68,7 @@ func TestOrderUpdatePassesServerTaxAndOwnerScope(t *testing.T) {
 	t.Setenv("FRUITBAR_JWT_SECRET", strings.Repeat("s", 32))
 	repo := &orderTestRepo{saved: &models.Order{Model: gorm.Model{ID: 5}, OwnerID: 1}}
 	h := &Order{repo: repo, taxRate: .0725, jwtRepo: &orderTestJWT{claims: models.JwtClaim{UserID: 1, UserRole: "customer"}}}
-	req := httptest.NewRequest(http.MethodPut, "/orders?fields=paymentinfo", strings.NewReader(`{"ID":5,"paymentinfo":{"cash":false}}`))
+	req := httptest.NewRequest(http.MethodPut, "/orders?fields=paymentinfo", strings.NewReader(`{"ID":5,"version":1,"paymentinfo":{"cash":false}}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer test")
 	response := httptest.NewRecorder()
@@ -88,7 +88,7 @@ func TestProductInUseReturnsConflict(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer test")
 	response := httptest.NewRecorder()
 	h.DeleteProduct(response, req)
-	if response.Code != http.StatusConflict {
+	if response.Code != http.StatusConflict || strings.Contains(response.Body.String(), "edit_conflict") {
 		t.Fatalf("status=%d, body=%s", response.Code, response.Body.String())
 	}
 }

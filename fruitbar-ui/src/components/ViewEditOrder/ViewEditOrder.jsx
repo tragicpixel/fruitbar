@@ -5,6 +5,7 @@ import { readProductsPage } from '../../api/ProductAPI';
 import { money, positiveInteger } from '../../utils/format';
 import useRecordEditor from '../shared/useRecordEditor';
 import EditorStatus from '../shared/EditorStatus';
+import Field, { useFieldErrors, ValidationSummary } from '../shared/Field';
 const api = resourceAPI('orders');
 const empty = claims => ({ ownerid: String(claims.UserID || ''), paymentCash: true, items: [] });
 const decode = order => ({ ownerid: String(order.ownerid), paymentCash: order.paymentinfo?.cash ?? true, items: (order.items || []).map(item => ({ productid: item.productid, quantity: item.quantity, unitprice: item.unitprice })) });
@@ -17,6 +18,7 @@ export default function ViewEditOrder() {
   const [catalogRevision, setCatalogRevision] = useState(0);
   const [productId, setProductId] = useState('');
   const [quantity, setQuantity] = useState('1');
+  const validation = useFieldErrors(record, id);
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
@@ -42,35 +44,42 @@ export default function ViewEditOrder() {
   const productFor = value => catalog.find(product => product.ID === Number(value));
   const priceFor = item => item.unitprice ?? productFor(item.productid)?.price ?? 0;
   const subtotal = form.items.reduce((sum, item) => sum + Number(item.quantity || 0) * priceFor(item), 0);
-  function addItem() {
-    if (!productFor(productId)) { editor.setError('Choose a product.'); return; }
-    if (!positiveInteger(quantity) || Number(quantity) > 1000000) { editor.setError('Quantity must be a whole number from 1 to 1000000.'); return; }
+  function addItem(formElement) {
+    const issues = {};
+    if (!productFor(productId)) issues.productId = 'Choose a product.';
+    if (!positiveInteger(quantity) || Number(quantity) > 1000000) issues.quantity = 'Quantity must be a whole number from 1 to 1000000.';
     const productid = Number(productId);
     const existing = form.items.find(item => item.productid === productid);
-    if (!existing && form.items.length >= 100) { editor.setError('An order can contain at most 100 different products.'); return; }
-    if (Number(existing?.quantity || 0) + Number(quantity) > 1000000) { editor.setError('The combined quantity cannot exceed 1000000.'); return; }
+    if (!existing && form.items.length >= 100) issues.productId = 'An order can contain at most 100 different products.';
+    if (Number(existing?.quantity || 0) + Number(quantity) > 1000000) issues.quantity = 'The combined quantity cannot exceed 1000000.';
+    if (!validation.check(issues, formElement, ['productId', 'quantity'])) return;
     setForm(value => ({ ...value, items: existing
       ? value.items.map(item => item.productid === productid ? { ...item, quantity: Number(item.quantity) + Number(quantity) } : item)
       : [...value.items, { productid, quantity: Number(quantity) }],
     }));
+    const combinedQuantity = Number(existing?.quantity || 0) + Number(quantity);
+    if (existing && positiveInteger(combinedQuantity) && combinedQuantity <= 1000000) validation.clear(`quantity-${productid}`);
     setProductId(''); setQuantity('1'); editor.setError('');
   }
   function submit(event) {
     event.preventDefault();
-    if (!positiveInteger(form.ownerid)) { editor.setError('Owner ID must be a positive integer.'); return; }
-    if (!form.items.length) { editor.setError('Add at least one item.'); return; }
-    if (form.items.some(item => !positiveInteger(item.quantity) || Number(item.quantity) > 1000000)) {
-      editor.setError('Every quantity must be a whole number from 1 to 1000000.'); return;
-    }
+    const issues = {};
+    if (!positiveInteger(form.ownerid)) issues.ownerid = 'Owner ID must be a positive integer.';
+    if (!form.items.length) issues.productId = 'Add at least one item.';
+    form.items.forEach(item => {
+      if (!positiveInteger(item.quantity) || Number(item.quantity) > 1000000) issues[`quantity-${item.productid}`] = 'Quantity must be a whole number from 1 to 1000000.';
+    });
+    if (!validation.check(issues, event.currentTarget)) return;
     editor.save({ ownerid: Number(form.ownerid), items: form.items.map(item => ({ productid: item.productid, quantity: Number(item.quantity) })), paymentinfo: { cash: form.paymentCash } });
   }
   return <section>
     <Link className="back-link" to="/orders">Back to orders</Link><div className="editor-card">
     <div className="editor-heading"><span className="eyebrow">Order management</span><h2>{id ? 'View / edit order' : 'Create order'}</h2><p>A few fresh picks, ready to keep track of.</p></div>
     <EditorStatus editor={editor} />
+    <ValidationSummary errors={validation.errors} />
     {catalogLoading && <p role="status">Loading product catalog…</p>}
     {catalogError && <p role="alert">{catalogError} <button type="button" onClick={() => setCatalogRevision(value => value + 1)}>Retry catalog</button></p>}
-    <form onSubmit={submit}><fieldset disabled={busy || !loaded}>
+    <form noValidate onSubmit={submit}><fieldset disabled={busy || !loaded}>
       <div className="order-grid"><div>
       <h3>Items</h3>
       {!form.items.length && <div className="empty-state"><p>No items yet. Choose a product below.</p></div>}
@@ -80,28 +89,29 @@ export default function ViewEditOrder() {
         <tbody>{form.items.map(item => {
           const product = productFor(item.productid);
           const label = product ? `${product.symbol} ${product.name}` : `Product ${item.productid}`;
-          return <tr key={item.productid}><td>{label}</td><td>{money(priceFor(item))}</td>
-            <td><input aria-label={`Quantity for ${product?.name || item.productid}`} type="number" min="1" max="1000000" step="1" required value={item.quantity} onChange={event => {
+          return <tr key={item.productid}><th scope="row">{label}</th><td>{money(priceFor(item))}</td>
+            <td><Field className="quantity-field" id={`order-quantity-${item.productid}`} label={`Quantity for ${product?.name || item.productid}`} error={validation.errors[`quantity-${item.productid}`]}><input name={`quantity-${item.productid}`} type="number" min="1" max="1000000" step="1" required value={item.quantity} onChange={event => {
               const quantity = event.target.value;
+              validation.clear(`quantity-${item.productid}`);
               setForm(value => ({ ...value, items: value.items.map(row => row.productid === item.productid ? { ...row, quantity } : row) }));
-            }} /></td>
+            }} /></Field></td>
             <td>{money(Number(item.quantity || 0) * priceFor(item))}</td>
-            <td><button type="button" aria-label={`Remove ${product?.name || item.productid}`} onClick={() => setForm(value => ({ ...value, items: value.items.filter(row => row.productid !== item.productid) }))}>Remove</button></td>
+            <td><button type="button" aria-label={`Remove ${product?.name || item.productid}`} onClick={() => { validation.clear(`quantity-${item.productid}`); setForm(value => ({ ...value, items: value.items.filter(row => row.productid !== item.productid) })); }}>Remove</button></td>
           </tr>;
         })}</tbody>
       </table></div>}
       <div className="add-item-controls" onKeyDown={event => {
-        if (event.key === 'Enter' && event.target.tagName !== 'BUTTON') { event.preventDefault(); addItem(); }
+        if (event.key === 'Enter' && event.target.tagName !== 'BUTTON') { event.preventDefault(); addItem(event.currentTarget.closest('form')); }
       }}>
-        <label>Product<select value={productId} disabled={catalogLoading || Boolean(catalogError)} onChange={event => setProductId(event.target.value)}>
+        <Field id="order-product" label="Product" error={validation.errors.productId}><select name="productId" value={productId} disabled={catalogLoading || Boolean(catalogError)} onChange={event => { setProductId(event.target.value); validation.clear('productId'); }}>
           <option value="">Choose a product</option>{catalog.map(product => <option key={product.ID} value={product.ID}>{product.symbol} {product.name}</option>)}
-        </select></label>
-        <label>Quantity to add<input type="text" inputMode="numeric" value={quantity} onChange={event => setQuantity(event.target.value)} /></label>
-        <button type="button" disabled={!productId || catalogLoading} onClick={addItem}>Add item</button>
+        </select></Field>
+        <Field id="order-add-quantity" label="Quantity to add" error={validation.errors.quantity}><input name="quantity" type="text" inputMode="numeric" value={quantity} onChange={event => { setQuantity(event.target.value); validation.clear('quantity'); }} /></Field>
+        <button type="button" disabled={catalogLoading || Boolean(catalogError)} onClick={event => addItem(event.currentTarget.form)}>Add item</button>
       </div>
       <p className="field-help">Saved items keep their original unit price when catalog prices change.</p>
       </div><aside className="order-summary" aria-label="Order details"><h3>Order details</h3>
-      <label>Owner ID<input type="number" min="1" step="1" required value={form.ownerid} readOnly={claims.UserRole === 'customer'} onChange={event => setForm(value => ({ ...value, ownerid: event.target.value }))} /></label>
+      <Field id="order-owner" label="Owner ID" error={validation.errors.ownerid}><input name="ownerid" type="number" min="1" step="1" required value={form.ownerid} readOnly={claims.UserRole === 'customer'} onChange={event => { validation.clear('ownerid'); setForm(value => ({ ...value, ownerid: event.target.value })); }} /></Field>
       <label>Payment method<select value={form.paymentCash ? 'cash' : 'mock'} onChange={event => setForm(value => ({ ...value, paymentCash: event.target.value === 'cash' }))}>
         <option value="cash">Cash</option><option value="mock">Mock payment</option>
       </select></label>
@@ -110,9 +120,9 @@ export default function ViewEditOrder() {
       <p className="field-help">Tax and final total are calculated when saved.</p>
       {record && <><p className="summary-price"><span>Saved total</span><strong>{money(record.total)}</strong></p><p className="field-help">Includes {money(record.tax)} tax.</p></>}</div>
       </aside></div>
-      <div className="form-actions"><button className="button button-primary" type="submit">{id ? 'Update order' : 'Create order'}</button>
-        <button type="button" onClick={editor.reset}>Reset changes</button>
-        {id && <button type="button" className="danger" onClick={editor.remove}>Delete order</button>}
+      <div className="form-actions"><button className="button button-primary" type="submit" disabled={editor.conflict}>{id ? 'Update order' : 'Create order'}</button>
+        <button type="button" onClick={() => { validation.clearAll(); setProductId(''); setQuantity('1'); editor.reset(); }}>Reset changes</button>
+        {id && <button type="button" className="danger" disabled={editor.conflict} onClick={editor.remove}>Delete order</button>}
       </div>
     </fieldset></form>
   </div></section>;

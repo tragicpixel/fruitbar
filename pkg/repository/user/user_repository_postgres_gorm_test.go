@@ -17,7 +17,7 @@ func TestUserUpdatePreservesPasswordAndReturnsPersistedFields(t *testing.T) {
 	if _, err := repo.Create(&user); err != nil {
 		t.Fatal(err)
 	}
-	changed := models.User{Model: gorm.Model{ID: user.ID}, Name: "after", Role: "employee"}
+	changed := models.User{Model: gorm.Model{ID: user.ID}, Version: user.Version, Name: "after", Role: "employee"}
 	saved, err := repo.Update(&changed, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -34,11 +34,12 @@ func TestUserUpdatePreservesPasswordAndReturnsPersistedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed.Role = "admin"
+	changed.Version = saved.Version
 	if _, err := repo.Update(&changed, []string{"role"}); err == nil {
 		t.Fatal("database rejection was swallowed")
 	}
 	saved, err = repo.GetByID(user.ID)
-	if err != nil || saved.Role != "employee" {
+	if err != nil || saved.Role != "employee" || saved.Version != changed.Version {
 		t.Fatalf("failed update modified user: %v", err)
 	}
 }

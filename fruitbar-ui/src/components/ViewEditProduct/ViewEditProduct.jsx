@@ -23,18 +23,22 @@ export default function ViewEditProduct() {
     editor.save({ name: form.name.trim(), symbol: form.symbol.trim(), price: Number(form.price), numInStock: Number(form.numInStock) });
   }
   return <section>
-    <Link to="/products">Back to products</Link><h2>{id ? 'View / edit product' : 'Create product'}</h2>
+    <Link className="back-link" to="/products">Back to products</Link><div className="editor-card">
+    <div className="editor-heading"><span className="eyebrow">Product catalog</span><h2>{id ? (canEdit ? 'View / edit product' : 'Product details') : 'Create product'}</h2><p>Manage the details that make up your catalog.</p></div>
     <EditorStatus editor={editor} />
-    {!canEdit && <p>Only administrators can change products.</p>}
+    {!canEdit && <p className="status">You have read-only access. Administrators can change products.</p>}
     <form onSubmit={submit}><fieldset disabled={busy || !loaded || !canEdit}>
-      <label>Name<input name="name" required maxLength="100" value={form.name} onChange={change} /></label>
+      <div className="form-section"><h3>Product details</h3><div className="form-grid">
+      <label>Name<input name="name" required maxLength="100" placeholder="e.g. Granny Smith apple" value={form.name} onChange={change} /></label>
       <label>Symbol (optional)<input name="symbol" list="fruit-symbols" value={form.symbol} onChange={change} /></label>
       <datalist id="fruit-symbols">{['🍎', '🍊', '🍌', '🍒', '🍓', '🍐', '🍇', '🍍'].map(symbol => <option key={symbol} value={symbol} />)}</datalist>
+      </div></div><div className="form-section"><h3>Price &amp; stock</h3><div className="form-grid">
       <label>Price ($)<input name="price" type="number" required min="0.01" max="1000000" step="0.01" value={form.price} onChange={change} /></label>
       <label>Stock<input name="numInStock" type="number" required min="0" step="1" value={form.numInStock} onChange={change} /></label>
-      <div className="toolbar"><button type="submit">{id ? 'Update product' : 'Create product'}</button>
+      </div><p className="field-help">Stock is a manual count. Creating an order does not change it.</p></div>
+      {canEdit && <div className="form-actions"><button className="button button-primary" type="submit">{id ? 'Update product' : 'Create product'}</button>
       <button type="button" onClick={editor.reset}>Reset changes</button>
-      {id && <button type="button" className="danger" onClick={editor.remove}>Delete product</button>}</div>
+      {id && <button type="button" className="danger" onClick={editor.remove}>Delete product</button>}</div>}
     </fieldset></form>
-  </section>;
+    </div></section>;
 }

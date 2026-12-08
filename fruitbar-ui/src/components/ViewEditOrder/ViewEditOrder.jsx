@@ -65,16 +65,18 @@ export default function ViewEditOrder() {
     editor.save({ ownerid: Number(form.ownerid), items: form.items.map(item => ({ productid: item.productid, quantity: Number(item.quantity) })), paymentinfo: { cash: form.paymentCash } });
   }
   return <section>
-    <Link to="/orders">Back to orders</Link><h2>{id ? 'View / edit order' : 'Create order'}</h2>
+    <Link className="back-link" to="/orders">Back to orders</Link><div className="editor-card">
+    <div className="editor-heading"><span className="eyebrow">Order management</span><h2>{id ? 'View / edit order' : 'Create order'}</h2><p>A few fresh picks, ready to keep track of.</p></div>
     <EditorStatus editor={editor} />
     {catalogLoading && <p role="status">Loading product catalog…</p>}
     {catalogError && <p role="alert">{catalogError} <button type="button" onClick={() => setCatalogRevision(value => value + 1)}>Retry catalog</button></p>}
     <form onSubmit={submit}><fieldset disabled={busy || !loaded}>
-      <label>Owner ID<input type="number" min="1" step="1" required value={form.ownerid} readOnly={claims.UserRole === 'customer'} onChange={event => setForm(value => ({ ...value, ownerid: event.target.value }))} /></label>
+      <div className="order-grid"><div>
       <h3>Items</h3>
-      {!form.items.length && <p>No items yet. Choose a product below.</p>}
-      <div className="table-scroll"><table>
-        <thead><tr><th>Product</th><th>Unit price</th><th>Quantity</th><th>Subtotal</th><th>Actions</th></tr></thead>
+      {!form.items.length && <div className="empty-state"><p>No items yet. Choose a product below.</p></div>}
+      {form.items.length > 0 && <div className="table-scroll" tabIndex="0" role="region" aria-label="Order items"><table>
+        <caption className="sr-only">Products in this order</caption>
+        <thead><tr><th scope="col">Product</th><th scope="col">Unit price</th><th scope="col">Quantity</th><th scope="col">Subtotal</th><th scope="col">Actions</th></tr></thead>
         <tbody>{form.items.map(item => {
           const product = productFor(item.productid);
           const label = product ? `${product.symbol} ${product.name}` : `Product ${item.productid}`;
@@ -87,24 +89,31 @@ export default function ViewEditOrder() {
             <td><button type="button" aria-label={`Remove ${product?.name || item.productid}`} onClick={() => setForm(value => ({ ...value, items: value.items.filter(row => row.productid !== item.productid) }))}>Remove</button></td>
           </tr>;
         })}</tbody>
-      </table></div>
-      <div className="toolbar">
+      </table></div>}
+      <div className="add-item-controls" onKeyDown={event => {
+        if (event.key === 'Enter' && event.target.tagName !== 'BUTTON') { event.preventDefault(); addItem(); }
+      }}>
         <label>Product<select value={productId} disabled={catalogLoading || Boolean(catalogError)} onChange={event => setProductId(event.target.value)}>
           <option value="">Choose a product</option>{catalog.map(product => <option key={product.ID} value={product.ID}>{product.symbol} {product.name}</option>)}
         </select></label>
-        <label>Quantity to add<input type="number" min="1" max="1000000" step="1" value={quantity} onChange={event => setQuantity(event.target.value)} /></label>
+        <label>Quantity to add<input type="text" inputMode="numeric" value={quantity} onChange={event => setQuantity(event.target.value)} /></label>
         <button type="button" disabled={!productId || catalogLoading} onClick={addItem}>Add item</button>
       </div>
-      <p>Estimated subtotal: <strong>{money(subtotal)}</strong>. Tax and final total are calculated when saved.</p>
-      {record && <p>Saved total: <strong>{money(record.total)}</strong> (tax {money(record.tax)})</p>}
+      <p className="field-help">Saved items keep their original unit price when catalog prices change.</p>
+      </div><aside className="order-summary" aria-label="Order details"><h3>Order details</h3>
+      <label>Owner ID<input type="number" min="1" step="1" required value={form.ownerid} readOnly={claims.UserRole === 'customer'} onChange={event => setForm(value => ({ ...value, ownerid: event.target.value }))} /></label>
       <label>Payment method<select value={form.paymentCash ? 'cash' : 'mock'} onChange={event => setForm(value => ({ ...value, paymentCash: event.target.value === 'cash' }))}>
         <option value="cash">Cash</option><option value="mock">Mock payment</option>
       </select></label>
-      <p>This demo does not process payments.</p>
-      <div className="toolbar"><button type="submit">{id ? 'Update order' : 'Create order'}</button>
+      <p className="field-help">This demo does not process payments.</p>
+      <div className="summary-divider"><p className="summary-price"><span>Items subtotal</span><strong>{money(subtotal)}</strong></p>
+      <p className="field-help">Tax and final total are calculated when saved.</p>
+      {record && <><p className="summary-price"><span>Saved total</span><strong>{money(record.total)}</strong></p><p className="field-help">Includes {money(record.tax)} tax.</p></>}</div>
+      </aside></div>
+      <div className="form-actions"><button className="button button-primary" type="submit">{id ? 'Update order' : 'Create order'}</button>
         <button type="button" onClick={editor.reset}>Reset changes</button>
         {id && <button type="button" className="danger" onClick={editor.remove}>Delete order</button>}
       </div>
     </fieldset></form>
-  </section>;
+  </div></section>;
 }

@@ -42,6 +42,12 @@ export function resourceAPI(resource) {
     page: (token, startId, limit, direction = 'after', signal) => request(resource, {
       token, query: { [direction === 'before' ? 'before_id' : 'after_id']: startId, limit }, signal,
     }),
+    list: (token, options = {}, signal) => request(resource, {
+      token,
+      query: Object.fromEntries(Object.entries({ offset: 0, limit: 20, ...options })
+        .filter(([, value]) => value !== undefined && value !== null && value !== '')),
+      signal,
+    }),
     update: (token, data) => request(resource, { token, method: 'PUT', data }),
     remove: (token, id) => request(resource, { token, method: 'DELETE', query: { id } }),
   };

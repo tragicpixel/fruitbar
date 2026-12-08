@@ -103,6 +103,26 @@ it('creates an order without an id, combines duplicate products, and sends the o
   await waitFor(() => expect(screen.getByRole('button', { name: 'Update order' })).toBeEnabled());
 });
 
+it('uses Enter to add an order item and ignores an unsubmitted add-item draft when saving', async () => {
+  let saved = order;
+  start('/order', (url, options) => {
+    if (url.pathname === '/api/products') return response({ data: [product] });
+    if (options.method === 'POST') { saved = { ...order, ...JSON.parse(options.body) }; return response({ data: [saved] }); }
+    return response({ data: [saved] });
+  });
+  await screen.findByRole('option', { name: '🍎 Apple' });
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '7' } });
+  fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: '2' } });
+  fireEvent.keyDown(screen.getByLabelText('Quantity to add'), { key: 'Enter', code: 'Enter' });
+  expect(screen.getByLabelText('Quantity for Apple')).toHaveValue(2);
+  expect(requests('POST')).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: 'invalid draft' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create order' }));
+  await screen.findByText('Successfully created order 8.');
+  expect(JSON.parse(requests('POST')[0][1].body).items).toEqual([{ productid: 7, quantity: 2 }]);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Update order' })).toBeEnabled());
+});
+
 it('loads order items, resets item changes, recovers from save failure, and deletes an order', async () => {
   start('/order?id=8', (url, options) => {
     if (url.pathname === '/api/products') return response({ data: [{ ...product, price: 2.5 }] });
@@ -131,27 +151,27 @@ it('loads order items, resets item changes, recovers from save failure, and dele
 it('pages exact multiples without blank pages, handles Previous, and refreshes from the server', async () => {
   const products = Array.from({ length: 40 }, (_, index) => ({ ...product, ID: index + 1, name: `Fruit ${index + 1}` }));
   start('/products', url => {
-    const cursor = Number(url.searchParams.get('after_id'));
+    const offset = Number(url.searchParams.get('offset'));
     const limit = Number(url.searchParams.get('limit'));
-    return response({ data: products.filter(product => product.ID > cursor).slice(0, limit) }, 200, 'products=1-40/40');
+    return response({ data: products.slice(offset, offset + limit) }, 200, 'products=1-40/40');
   });
-  await screen.findByText('🍎 Fruit 1');
+  await screen.findByText('Fruit 1');
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  await screen.findByText('🍎 Fruit 40');
+  await screen.findByText('Fruit 40');
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
-  expect(screen.queryByText('🍎 Fruit 1')).not.toBeInTheDocument();
+  expect(screen.queryByText('Fruit 1')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
-  await screen.findByText('🍎 Fruit 1');
+  await screen.findByText('Fruit 1');
   fireEvent.click(screen.getByRole('button', { name: 'Refresh list' }));
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
-  await screen.findByText('🍎 Fruit 1');
-  fireEvent.change(screen.getByLabelText('Page size'), { target: { value: '5' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh list' }));
-  await screen.findByText('5 displayed · 40 total');
-  expect(screen.queryByText('🍎 Fruit 6')).not.toBeInTheDocument();
-  expect(fetch.mock.calls[4][0]).toBe('/api/products?after_id=0&limit=6');
+  await screen.findByText('Fruit 1');
+  fireEvent.change(screen.getByLabelText('Page size'), { target: { value: '50' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+  await screen.findByText('Showing 1–40 of 40 products');
+  expect(screen.getByText('Fruit 40')).toBeInTheDocument();
+  expect(fetch.mock.calls[4][0]).toBe('/api/products?offset=0&limit=51&sort=id&order=asc');
 });
 
 it('can refresh an empty list after records are created', async () => {
@@ -160,7 +180,7 @@ it('can refresh an empty list after records are created', async () => {
   await screen.findByText('No products found.');
   data = [product];
   fireEvent.click(screen.getByRole('button', { name: 'Refresh list' }));
-  await screen.findByText('🍎 Apple');
+  await screen.findByText('Apple');
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   expect(fetch).toHaveBeenCalledTimes(2);
 });
@@ -186,7 +206,7 @@ it('keeps customer product views read-only and hides user administration', async
   localStorage.setItem('token', JSON.stringify(`header.${btoa(JSON.stringify({ UserID: 17, UserRole: 'customer' }))}.signature`));
   start('/product?id=7', () => response({ data: [product] }));
   await screen.findByDisplayValue('Apple');
-  expect(screen.getByRole('button', { name: 'Update product' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Update product' })).not.toBeInTheDocument();
   expect(screen.getByLabelText('Stock')).toBeDisabled();
   expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
   act(() => {
@@ -211,7 +231,7 @@ it('logs in successfully and uses the shared session for subsequent API calls', 
   fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'admin' } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'DemoPass1!' } });
   fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
-  await screen.findByText('🍎 Apple');
+  await screen.findByText('Apple');
   expect(JSON.parse(localStorage.getItem('token'))).toBe(token);
   expect(fetch.mock.calls[1][1].headers.Authorization).toBe(`Bearer ${token}`);
 });

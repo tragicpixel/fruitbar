@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { readSingleUser, readUsersPage, deleteUser } from './UserAPI';
+import { readSingleUser, readUsersPage, readUsersList, deleteUser } from './UserAPI';
 import { createOrder } from './OrderAPI';
 function response(body, status = 200) {
   return { ok: status < 400, status, headers: new Headers(), json: async () => body };
@@ -21,4 +21,12 @@ it('does not retry a failed write and exposes the API error', async () => {
   vi.stubGlobal('fetch', fetch);
   await expect(createOrder('token', { items: [] })).rejects.toThrow('Not enough stock.');
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+it('encodes literal list filters and leaves legacy cursor pagination separate', async () => {
+  const fetch = vi.fn().mockResolvedValue(response({ data: [] }));
+  vi.stubGlobal('fetch', fetch);
+  await readUsersList('token', { offset: 50, limit: 51, q: ' 50%_! & Alex ', role: 'employee', sort: 'name', order: 'desc', owner_id: '' });
+  const url = new URL(fetch.mock.calls[0][0], 'http://localhost');
+  expect(Object.fromEntries(url.searchParams)).toEqual({ offset: '50', limit: '51', q: ' 50%_! & Alex ', role: 'employee', sort: 'name', order: 'desc' });
+  expect(url.searchParams.has('after_id')).toBe(false);
 });

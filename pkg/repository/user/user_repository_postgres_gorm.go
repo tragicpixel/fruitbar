@@ -21,22 +21,8 @@ type PostgresUserRepo struct{ DB *gorm.DB }
 
 func NewPostgresUserRepo(db *gorm.DB) repository.User { return &PostgresUserRepo{DB: db} }
 
-func userQuery(db *gorm.DB, seek *repository.PageSeekOptions) (*gorm.DB, error) {
-	query := db.Model(&models.User{})
-	switch seek.Direction {
-	case repository.SeekDirectionBefore:
-		query = query.Where("id < ?", seek.StartId)
-	case repository.SeekDirectionAfter:
-		query = query.Where("id > ?", seek.StartId)
-	case repository.SeekDirectionNone:
-	default:
-		return nil, errors.New("invalid seek direction")
-	}
-	return query, nil
-}
-
 func (r *PostgresUserRepo) Count(seek *repository.PageSeekOptions) (int64, error) {
-	query, err := userQuery(r.DB, seek)
+	query, err := repository.ApplyListFilters(r.DB.Model(&models.User{}), seek, repository.ListUsers)
 	if err != nil {
 		return 0, err
 	}
@@ -46,16 +32,16 @@ func (r *PostgresUserRepo) Count(seek *repository.PageSeekOptions) (int64, error
 }
 
 func (r *PostgresUserRepo) Fetch(seek *repository.PageSeekOptions) ([]*models.User, error) {
-	query, err := userQuery(r.DB, seek)
+	query, err := repository.ApplyListFilters(r.DB.Model(&models.User{}), seek, repository.ListUsers)
 	if err != nil {
 		return nil, err
 	}
 	users := make([]*models.User, 0)
-	order := "id ASC"
-	if seek.Direction == repository.SeekDirectionBefore {
-		order = "id DESC"
+	query, err = repository.ApplyListPage(query, seek, repository.ListUsers)
+	if err != nil {
+		return nil, err
 	}
-	if err := query.Order(order).Limit(seek.RecordLimit).Find(&users).Error; err != nil {
+	if err := query.Find(&users).Error; err != nil {
 		return nil, err
 	}
 	if seek.Direction == repository.SeekDirectionBefore {

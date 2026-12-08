@@ -127,6 +127,25 @@ try {
   });
   const ownList = await request('orders?limit=1000', { token: customerToken });
   check(ownList.data.length === 1 && ownList.data[0].ID === order.ID && ownList.range?.endsWith('/1'), 'Customer order list or count is incorrect');
+
+  stage = 'list search, filters, sorting, and offsets';
+  const query = encodeURIComponent(runName);
+  for (const sort of ['stock', 'name']) {
+    const result = await request(`products?q=${query}&sort=${sort}&order=desc&limit=1`, { token: adminToken });
+    check(single(result).ID === product.ID && result.range === `products=${product.ID}-${product.ID}/1`, 'Product search/sort returned the wrong record or count');
+  }
+  const offsetPage = await request(`products?q=${query}&offset=1&limit=1&sort=name`, { token: adminToken });
+  check(Array.isArray(offsetPage.data) && offsetPage.data.length === 0 && offsetPage.range === 'products=0-0/1', 'Offset pagination changed the filtered count or returned an extra product');
+  const userPage = await request(`users?q=${query}&role=customer&sort=name&limit=1`, { token: adminToken });
+  check(single(userPage).ID === user.ID && userPage.range === `users=${user.ID}-${user.ID}/1`, 'User name/role filters returned the wrong record or count');
+  const ownerPage = await request(`orders?owner_id=${user.ID}&sort=total&order=desc&limit=1`, { token: adminToken });
+  check(single(ownerPage).ID === order.ID && ownerPage.range === `orders=${order.ID}-${order.ID}/1`, 'Order owner filter or total sort returned the wrong record or count');
+  await request(`orders?owner_id=${user.ID}`, { token: seedCustomerToken, expected: 403 });
+  await request('products?sort=unsupported', { token: adminToken, expected: 400 });
+  await request(`products?sort=${encodeURIComponent('price DESC; SELECT 1')}`, { token: adminToken, expected: 400 });
+  await request('products?offset=0&after_id=0', { token: adminToken, expected: 400 });
+
+  stage = 'referenced-record deletion guards';
   await request(`products?id=${product.ID}`, { token: adminToken, method: 'DELETE', expected: 409 });
   await request(`users?id=${user.ID}`, { token: adminToken, method: 'DELETE', expected: 409 });
 

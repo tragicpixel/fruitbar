@@ -33,7 +33,11 @@ Stop with `docker compose down`. Database data remains in the `fruitbar-demo-v2`
 4. Log in as the customer and view/create/edit/delete only that customer's orders.
 5. Delete an order, then delete any now-unreferenced test product or user.
 
+Product and user lists can be searched by name. Users can also be filtered by role; admins and employees can filter orders by owner ID. Select a sort field and direction, then choose **Apply filters**. **Clear filters** restores the default list. Filters, sort order, and page size stay in the URL and apply to all matching records, including later pages.
+
 Deleting a product or user referenced by an order returns a conflict instead of silently destroying order history. An admin cannot delete their own account. User management is admin-only; there is no public sign-up flow.
+
+![Product list with name search and sorting](docs/screenshots/products.jpg)
 
 ![Order editor running from the Docker stack, showing saved line prices and the server-calculated total](docs/screenshots/order.jpg)
 
@@ -81,7 +85,7 @@ Without that variable, database tests are explicitly skipped. Unit tests still r
 
 With the Compose stack running, `node scripts/smoke-test.mjs` checks the packaged app through nginx: seeded logins, CRUD persistence, totals, permissions, and protected references. It creates uniquely named test records and deletes only those records afterward. It requires the documented demo accounts. Set `FRUITBAR_SMOKE_BASE_URL` to test a different local address.
 
-Local Docker verification on December 8, 2026 passed: all five images built and containers became healthy, and the smoke test passed 36 HTTP checks. The APIs reported 503 while PostgreSQL was stopped and recovered to 200 after restart. A disposable record survived `docker compose down` followed by `docker compose up`; all test records were removed afterward. Browser checks confirmed login, direct order-link reload, and logout with no console errors.
+Local Docker verification on December 8, 2026 passed: all five images built and containers became healthy, and the smoke test passed 45 HTTP checks, including search, filtering, sorting, and pagination. The APIs reported 503 while PostgreSQL was stopped and recovered to 200 after restart. A disposable record survived `docker compose down` followed by `docker compose up`; all test records were removed afterward. Browser checks confirmed login, direct order-link reload, and logout with no console errors.
 
 ## API and design
 
@@ -93,7 +97,7 @@ Local Docker verification on December 8, 2026 passed: all five images built and 
 - Orders accept product IDs, quantities, an owner, and cash/mock payment. The server owns the 5% demo tax rate and all totals. Calculations sum integer cents and round tax once; saved line prices are retained when editing an existing order.
 - Order and item writes are transactional. Foreign keys and application checks protect references. Deletes are permanent; there is no undelete subsystem.
 - Updates reject unsupported fields, preserve intentional zero values, and return the stored record. Validation errors are JSON responses rather than panics.
-- API lists use ordered ID cursors and `Content-Range`; the UI has next/previous controls and explicit refresh.
+- API lists support name search, resource-specific filters, and allowlisted sorting with a stable ID tie-break. The UI uses offset pagination with next/previous controls and filtered totals from `Content-Range`; legacy ID cursors remain available for API clients and catalog loading.
 - Go services use structured logs, request deadlines, graceful shutdown, and database readiness endpoints. Logs exclude passwords, tokens, and card details.
 - Container images separate build tools from runtime. The browser and API use the same origin. Compose exposes the demo only on localhost.
 

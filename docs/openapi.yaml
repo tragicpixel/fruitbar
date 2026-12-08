@@ -17,11 +17,20 @@ info:
 
     GET collections return HTTP 200, including empty pages. The optional id query
     switches to single-record lookup (still a one-element data array) and takes
-    precedence over pagination. after_id and before_id are mutually exclusive.
-    Results are sorted by ascending ID; before_id returns the nearest preceding
-    records. Content-Range contains record IDs, not row offsets. Its count is the
-    full visible collection size, independent of the cursor. Empty pages use 0-0.
-    Customer order filtering happens before pagination and counting.
+    precedence over all list parameters, which are ignored for single-record reads.
+    Collections support offset/limit pagination, resource-specific sort fields, and
+    order=asc|desc (defaults: offset=0, sort=id, order=asc). Non-ID sort fields use
+    ascending ID as the tie-breaker regardless of the primary sort direction.
+    Unknown or repeated collection query parameters return 400.
+
+    Legacy after_id and before_id cursors are mutually exclusive, require
+    sort=id and order=asc, and cannot be combined with an explicitly supplied
+    offset, even offset=0. before_id returns the nearest preceding records in
+    ascending ID order. Content-Range contains the first and last returned record
+    IDs, not row offsets; IDs may be nonmonotonic when sorting by another field.
+    Its count includes all visible records matching the filters, independent of
+    offset, limit, or cursor. Empty pages use 0-0. Customer ownership scope and
+    all filters are applied before pagination and counting.
 servers:
   - url: /api
 security:
@@ -66,11 +75,17 @@ paths:
       tags: [Users]
       operationId: getUsers
       summary: Read users (admin only)
+      description: Collections support literal username substring search, an optional role filter, sorting, and offset pagination. Supplying id performs a single-record read and ignores all list parameters.
       parameters:
         - {$ref: '#/components/parameters/OptionalID'}
         - {$ref: '#/components/parameters/AfterID'}
         - {$ref: '#/components/parameters/BeforeID'}
         - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+        - {$ref: '#/components/parameters/NameQuery'}
+        - {$ref: '#/components/parameters/RoleFilter'}
+        - {$ref: '#/components/parameters/UserSort'}
+        - {$ref: '#/components/parameters/SortOrder'}
       responses:
         '200': {$ref: '#/components/responses/Users'}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -150,11 +165,16 @@ paths:
       tags: [Products]
       operationId: getProducts
       summary: Read products (any authenticated account)
+      description: Collections support literal product-name substring search, sorting, and offset pagination. Supplying id performs a single-record read and ignores all list parameters.
       parameters:
         - {$ref: '#/components/parameters/OptionalID'}
         - {$ref: '#/components/parameters/AfterID'}
         - {$ref: '#/components/parameters/BeforeID'}
         - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+        - {$ref: '#/components/parameters/NameQuery'}
+        - {$ref: '#/components/parameters/ProductSort'}
+        - {$ref: '#/components/parameters/SortOrder'}
       responses:
         '200': {$ref: '#/components/responses/Products'}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -231,12 +251,16 @@ paths:
       tags: [Orders]
       operationId: getOrders
       summary: Read visible orders
-      description: Admins and employees read all orders. Customers read only their own orders; direct lookup of another owner's order returns 403. Collection counts and pages include only visible orders.
+      description: Admins and employees read all orders and may filter by owner_id. Customers read only their own orders; requesting another owner_id or directly looking up another owner's order returns 403. Collections support sorting and offset pagination. Counts and pages preserve ownership scope and the owner filter. Supplying id ignores all list parameters.
       parameters:
         - {$ref: '#/components/parameters/OptionalID'}
         - {$ref: '#/components/parameters/AfterID'}
         - {$ref: '#/components/parameters/BeforeID'}
         - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+        - {$ref: '#/components/parameters/OwnerIDFilter'}
+        - {$ref: '#/components/parameters/OrderSort'}
+        - {$ref: '#/components/parameters/SortOrder'}
       responses:
         '200': {$ref: '#/components/responses/Orders'}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -409,7 +433,7 @@ components:
     OptionalID:
       name: id
       in: query
-      description: Return one record instead of a page. Pagination parameters are ignored when id is present.
+      description: Return one record instead of a page. All list parameters, including filters, pagination, and sorting, are ignored when id is present.
       schema: {type: integer, minimum: 1}
     RequiredID:
       name: id
@@ -419,20 +443,65 @@ components:
     AfterID:
       name: after_id
       in: query
-      description: Exclusive ascending cursor; 0 starts from the beginning. Cannot be combined with before_id.
-      schema: {type: integer, minimum: 0}
+      description: Exclusive ascending ID cursor; 0 starts from the beginning. Requires sort=id and order=asc. Cannot be combined with before_id or an explicitly supplied offset, including offset=0. Filters still apply.
+      schema: {type: integer, minimum: 0, maximum: 9223372036854775807}
     BeforeID:
       name: before_id
       in: query
-      description: Exclusive cursor; nearest preceding records, returned in ascending ID order. Cannot be combined with after_id.
-      schema: {type: integer, minimum: 0}
+      description: Exclusive ID cursor; nearest preceding matching records, returned in ascending ID order. Requires sort=id and order=asc. Cannot be combined with after_id or an explicitly supplied offset, including offset=0. Filters still apply.
+      schema: {type: integer, minimum: 0, maximum: 9223372036854775807}
     Limit:
       name: limit
       in: query
+      description: Maximum matching records returned after applying filters, sorting, and the offset or cursor. Does not affect the Content-Range count.
       schema: {type: integer, minimum: 1, maximum: 1000, default: 1000}
+    Offset:
+      name: offset
+      in: query
+      description: Number of matching records to skip in the selected sort order. Cannot be supplied with after_id or before_id, even when zero. Does not affect the Content-Range count.
+      schema: {type: integer, minimum: 0, default: 0}
+    NameQuery:
+      name: q
+      in: query
+      description: |
+        Case-insensitive literal substring of the name. Percent (%), underscore (_),
+        and exclamation mark (!) are matched literally, not as wildcard syntax.
+        The query must be valid UTF-8. It is not trimmed or length-limited; leading and
+        trailing spaces are significant. An empty query does not restrict results.
+      schema: {type: string}
+    RoleFilter:
+      name: role
+      in: query
+      description: Match this account role exactly. Omit to include every role.
+      schema: {$ref: '#/components/schemas/Role'}
+    OwnerIDFilter:
+      name: owner_id
+      in: query
+      description: Filter by a positive owner ID. Admins and employees may choose any ID; customers may supply only their own ID and receive 403 for another ID. No matching orders produces an empty page. Customer ownership restrictions apply even when this parameter is omitted. This query parameter is owner_id, distinct from the ownerid field in request bodies.
+      schema: {type: integer, minimum: 1, maximum: 9223372036854775807}
+    ProductSort:
+      name: sort
+      in: query
+      description: Primary product sort field. stock refers to numInStock. Non-ID fields use ascending ID as a tie-breaker. Legacy cursors require id.
+      schema: {type: string, enum: [id, name, price, stock, created_at, updated_at], default: id}
+    UserSort:
+      name: sort
+      in: query
+      description: Primary user sort field. Non-ID fields use ascending ID as a tie-breaker. Legacy cursors require id.
+      schema: {type: string, enum: [id, name, role, created_at, updated_at], default: id}
+    OrderSort:
+      name: sort
+      in: query
+      description: Primary order sort field. Non-ID fields use ascending ID as a tie-breaker. Legacy cursors require id.
+      schema: {type: string, enum: [id, total, created_at, updated_at], default: id}
+    SortOrder:
+      name: order
+      in: query
+      description: Direction of the primary sort field. An ascending ID tie-breaker remains ascending for non-ID fields. Legacy cursors require asc.
+      schema: {type: string, enum: [asc, desc], default: asc}
   headers:
     ContentRange:
-      description: Present on collection GET only. resource=firstID-lastID/visibleCount; IDs are not offsets and may have gaps. Empty pages use resource=0-0/count.
+      description: Present on collection GET only. resource=firstID-lastID/visibleCount; the IDs identify the first and last returned records, are not offsets, may have gaps, and can decrease or be nonmonotonic under the selected sort. visibleCount preserves filters and customer ownership scope but ignores offset, limit, and cursor. Empty pages use resource=0-0/count.
       schema: {type: string, example: 'orders=3-8/12'}
   schemas:
     Envelope:
@@ -614,7 +683,7 @@ components:
           schema: {$ref: '#/components/schemas/Envelope'}
           example: {data: null, id: '', token: '', error: null}
     BadRequest:
-      description: Invalid JSON, unknown fields, invalid values, invalid references, or incompatible query parameters.
+      description: Invalid JSON, unknown fields, invalid values, invalid references, incompatible query parameters, or unknown/repeated collection query parameters.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorEnvelope'}

@@ -87,7 +87,7 @@ func (h *Product) GetProducts(w http.ResponseWriter, r *http.Request) {
 		json.WriteResponse(w, http.StatusOK, json.Response{Data: []*models.Product{product}})
 		return
 	}
-	seek, err := utils.GetPageSeekOptions(r, readProductsPageMaxRecordLimit)
+	seek, err := utils.GetListOptions(r, readProductsPageMaxRecordLimit, repository.ListProducts)
 	if err != nil {
 		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
@@ -97,7 +97,7 @@ func (h *Product) GetProducts(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, err)
 		return
 	}
-	count, err := h.repo.Count(&repository.PageSeekOptions{Direction: repository.SeekDirectionNone})
+	count, err := h.repo.Count(seek)
 	if err != nil {
 		h.writeError(w, err)
 		return

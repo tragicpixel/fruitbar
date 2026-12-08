@@ -40,3 +40,68 @@ func TestProductUpdatesAndCursorOrdering(t *testing.T) {
 		t.Fatal("accepted non-editable field")
 	}
 }
+
+func TestProductSearchFiltersCountsAndStableOffsetSort(t *testing.T) {
+	db := testdb.Open(t)
+	products := []models.Product{
+		{Name: "Apple one", Price: 2, NumInStock: 3},
+		{Name: "APPLE two", Price: 2, NumInStock: 1},
+		{Name: "Apple three", Price: 2, NumInStock: 2},
+		{Name: "Banana", Price: 1, NumInStock: 0},
+		{Name: "100%_! apple", Price: 5, NumInStock: 0},
+		{Name: "100xx apple", Price: 8, NumInStock: 0},
+		{Name: `path\apple`, Price: 9, NumInStock: 4},
+	}
+	if err := db.Create(&products).Error; err != nil {
+		t.Fatal(err)
+	}
+	repo := NewPostgresProductRepo(db)
+	opts := &repository.PageSeekOptions{Search: "aPpLe", Sort: "price", Order: "asc", Offset: 1, RecordLimit: 2}
+	page, err := repo.Fetch(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 2 || page[0].ID != products[1].ID || page[1].ID != products[2].ID {
+		t.Fatalf("unstable tied-price offset page: %+v", page)
+	}
+	count, err := repo.Count(opts)
+	if err != nil || count != 6 {
+		t.Fatalf("filtered count includes paging: %d, %v", count, err)
+	}
+	opts.Offset = 100
+	page, err = repo.Fetch(opts)
+	if err != nil || len(page) != 0 {
+		t.Fatalf("expected empty later page: %+v, %v", page, err)
+	}
+	count, err = repo.Count(opts)
+	if err != nil || count != 6 {
+		t.Fatalf("empty page lost filtered count: %d, %v", count, err)
+	}
+	for _, query := range []string{"%", "_", "!", "%_!"} {
+		page, err := repo.Fetch(&repository.PageSeekOptions{Search: query, RecordLimit: 10})
+		if err != nil || len(page) != 1 || page[0].ID != products[4].ID {
+			t.Fatalf("query %q treated as SQL pattern: %+v, %v", query, page, err)
+		}
+	}
+	page, err = repo.Fetch(&repository.PageSeekOptions{Search: `\`, RecordLimit: 10})
+	if err != nil || len(page) != 1 || page[0].ID != products[6].ID {
+		t.Fatalf("literal backslash search failed: %+v, %v", page, err)
+	}
+	page, err = repo.Fetch(&repository.PageSeekOptions{Search: "%' OR true --", RecordLimit: 10})
+	if err != nil || len(page) != 0 {
+		t.Fatalf("search was not parameterized: %+v, %v", page, err)
+	}
+	page, err = repo.Fetch(&repository.PageSeekOptions{Search: "apple", Sort: "stock", Order: "asc", RecordLimit: 3})
+	if err != nil || len(page) != 3 || page[0].ID != products[4].ID || page[1].ID != products[5].ID || page[2].ID != products[1].ID {
+		t.Fatalf("stock sort or tie-break failed: %+v, %v", page, err)
+	}
+	legacy := &repository.PageSeekOptions{Search: "apple", Direction: repository.SeekDirectionBefore, StartId: products[2].ID, RecordLimit: 1}
+	page, err = repo.Fetch(legacy)
+	if err != nil || len(page) != 1 || page[0].ID != products[1].ID {
+		t.Fatalf("filtered legacy cursor changed: %+v, %v", page, err)
+	}
+	count, err = repo.Count(legacy)
+	if err != nil || count != 6 {
+		t.Fatalf("count retained cursor: %d, %v", count, err)
+	}
+}

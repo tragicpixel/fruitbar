@@ -133,7 +133,7 @@ func (h *User) GetUsers(w http.ResponseWriter, r *http.Request) {
 		json.WriteResponse(w, http.StatusOK, json.Response{Data: []*models.User{user}})
 		return
 	}
-	seek, err := utils.GetPageSeekOptions(r, readUsersPageMaxRecordLimit)
+	seek, err := utils.GetListOptions(r, readUsersPageMaxRecordLimit, repository.ListUsers)
 	if err != nil {
 		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
@@ -143,7 +143,7 @@ func (h *User) GetUsers(w http.ResponseWriter, r *http.Request) {
 		writeUserRepoError(w, err)
 		return
 	}
-	count, err := h.repo.Count(&repository.PageSeekOptions{Direction: repository.SeekDirectionNone})
+	count, err := h.repo.Count(seek)
 	if err != nil {
 		writeUserRepoError(w, err)
 		return

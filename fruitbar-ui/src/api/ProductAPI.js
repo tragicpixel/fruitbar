@@ -5,5 +5,6 @@ export const pageDirectionBefore = 'before';
 export const createProduct = api.create;
 export const readSingleProduct = api.read;
 export const readProductsPage = api.page;
+export const readProductsList = api.list;
 export const updateProductFull = api.update;
 export const deleteProduct = api.remove;

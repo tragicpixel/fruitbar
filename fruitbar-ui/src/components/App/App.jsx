@@ -10,12 +10,14 @@ import ListOrders from '../ListOrders/ListOrders';
 import ListUsers from '../ListUsers/ListUsers';
 import ViewEditUser from '../ViewEditUser/ViewEditUser';
 import Navbar from '../Navbar/Navbar';
+import Brand from '../shared/Brand';
 function AuthenticatedApp() {
   const { token, setToken, claims } = useToken();
   if (!token) return <Login setToken={setToken} />;
-  return <div className="wrapper">
-    <header><h1>Fruitbar</h1><Navbar /></header>
-    <main><Routes>
+  return <div className="app-shell">
+    <a className="skip-link" href="#main-content">Skip to content</a>
+    <header className="app-header"><div className="header-inner"><h1><Brand /></h1><Navbar /></div></header>
+    <main id="main-content" className="wrapper" tabIndex="-1"><Routes>
       <Route path="/user" element={claims.UserRole === 'admin' ? <ViewEditUser /> : <p>User administration requires an administrator account.</p>} />
       <Route path="/users" element={claims.UserRole === 'admin' ? <ListUsers /> : <p>User administration requires an administrator account.</p>} />
       <Route path="/product" element={<ViewEditProduct />} />

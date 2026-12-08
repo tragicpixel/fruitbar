@@ -153,3 +153,43 @@ func TestOrderItemReplacementRemovesLinesAndFailedCreateRollsBack(t *testing.T) 
 		t.Fatalf("failed create left rows: orders=%d items=%d", orders, items)
 	}
 }
+
+func TestOrderOwnerFilterPrecedesOffsetSortAndCount(t *testing.T) {
+	db := testdb.Open(t)
+	orders := []models.Order{
+		{OwnerID: 1, Total: 5}, {OwnerID: 2, Total: 100}, {OwnerID: 1, Total: 5},
+		{OwnerID: 1, Total: 3}, {OwnerID: 2, Total: 2}, {OwnerID: 1, Total: 9},
+	}
+	if err := db.Create(&orders).Error; err != nil {
+		t.Fatal(err)
+	}
+	repo := NewPostgresOrderRepo(db)
+	owner := uint(1)
+	opts := &repository.PageSeekOptions{OwnerID: &owner, Sort: "total", Order: "desc", Offset: 1, RecordLimit: 2}
+	page, err := repo.Fetch(opts)
+	if err != nil || len(page) != 2 || page[0].ID != orders[0].ID || page[1].ID != orders[2].ID {
+		t.Fatalf("owner filter or total ties incorrect: %+v, %v", page, err)
+	}
+	count, err := repo.Count(opts)
+	if err != nil || count != 4 {
+		t.Fatalf("wrong owner count: %d, %v", count, err)
+	}
+	opts.Offset = 100
+	page, err = repo.Fetch(opts)
+	if err != nil || len(page) != 0 {
+		t.Fatalf("expected empty page: %+v, %v", page, err)
+	}
+	count, err = repo.Count(opts)
+	if err != nil || count != 4 {
+		t.Fatalf("empty page lost owner count: %d, %v", count, err)
+	}
+	legacy := &repository.PageSeekOptions{OwnerID: &owner, Direction: repository.SeekDirectionBefore, StartId: orders[5].ID, RecordLimit: 2}
+	page, err = repo.Fetch(legacy)
+	if err != nil || len(page) != 2 || page[0].ID != orders[2].ID || page[1].ID != orders[3].ID {
+		t.Fatalf("owner-scoped previous cursor changed: %+v, %v", page, err)
+	}
+	count, err = repo.Count(legacy)
+	if err != nil || count != 4 {
+		t.Fatalf("owner count retained cursor: %d, %v", count, err)
+	}
+}

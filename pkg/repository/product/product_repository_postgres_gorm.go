@@ -15,20 +15,8 @@ var ErrInUse = errors.New("product is used by an order and cannot be deleted")
 type PostgresProductRepo struct{ DB *gorm.DB }
 
 func NewPostgresProductRepo(db *gorm.DB) repository.Product { return &PostgresProductRepo{DB: db} }
-func seekQuery(db *gorm.DB, s *repository.PageSeekOptions) (*gorm.DB, error) {
-	switch s.Direction {
-	case repository.SeekDirectionBefore:
-		return db.Where("id < ?", s.StartId), nil
-	case repository.SeekDirectionAfter:
-		return db.Where("id > ?", s.StartId), nil
-	case repository.SeekDirectionNone:
-		return db, nil
-	default:
-		return nil, errors.New("invalid seek direction")
-	}
-}
 func (r *PostgresProductRepo) Count(s *repository.PageSeekOptions) (int64, error) {
-	db, err := seekQuery(r.DB.Model(&models.Product{}), s)
+	db, err := repository.ApplyListFilters(r.DB.Model(&models.Product{}), s, repository.ListProducts)
 	if err != nil {
 		return 0, err
 	}
@@ -37,16 +25,16 @@ func (r *PostgresProductRepo) Count(s *repository.PageSeekOptions) (int64, error
 	return n, err
 }
 func (r *PostgresProductRepo) Fetch(s *repository.PageSeekOptions) ([]*models.Product, error) {
-	db, err := seekQuery(r.DB, s)
+	db, err := repository.ApplyListFilters(r.DB, s, repository.ListProducts)
 	if err != nil {
 		return nil, err
 	}
-	order := "id ASC"
-	if s.Direction == repository.SeekDirectionBefore {
-		order = "id DESC"
+	db, err = repository.ApplyListPage(db, s, repository.ListProducts)
+	if err != nil {
+		return nil, err
 	}
 	p := make([]*models.Product, 0)
-	err = db.Order(order).Limit(s.RecordLimit).Find(&p).Error
+	err = db.Find(&p).Error
 	if s.Direction == repository.SeekDirectionBefore {
 		sort.Slice(p, func(i, j int) bool { return p[i].ID < p[j].ID })
 	}

@@ -151,12 +151,16 @@ func (h *Order) GetOrders(w http.ResponseWriter, r *http.Request) {
 		json.WriteResponse(w, http.StatusOK, json.Response{Data: []*models.Order{order}})
 		return
 	}
-	seek, err := utils.GetPageSeekOptions(r, readOrdersPageMaxRecordLimit)
+	seek, err := utils.GetListOptions(r, readOrdersPageMaxRecordLimit, repository.ListOrders)
 	if err != nil {
 		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if client.UserRole == roles.Customer {
+		if seek.OwnerID != nil && *seek.OwnerID != client.UserID {
+			json.WriteErrorResponse(w, http.StatusForbidden, forbiddenReadOrderErrMsg)
+			return
+		}
 		seek.OwnerID = &client.UserID
 	}
 	orders, err := h.repo.Fetch(seek)
@@ -164,7 +168,7 @@ func (h *Order) GetOrders(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, err)
 		return
 	}
-	count, err := h.repo.Count(&repository.PageSeekOptions{Direction: repository.SeekDirectionNone, OwnerID: seek.OwnerID})
+	count, err := h.repo.Count(seek)
 	if err != nil {
 		h.writeError(w, err)
 		return

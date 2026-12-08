@@ -5,5 +5,6 @@ export const pageDirectionBefore = 'before';
 export const createUser = api.create;
 export const readSingleUser = api.read;
 export const readUsersPage = api.page;
+export const readUsersList = api.list;
 export const updateUserFull = api.update;
 export const deleteUser = api.remove;

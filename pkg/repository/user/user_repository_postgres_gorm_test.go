@@ -107,3 +107,34 @@ func TestUserPaginationReturnsNearestRowsInStableOrder(t *testing.T) {
 		t.Fatal("forward page out of order")
 	}
 }
+
+func TestUserSearchRoleFilterAndStableOffsetSort(t *testing.T) {
+	db := testdb.Open(t)
+	users := []models.User{
+		{Name: "Alice", Role: "customer"}, {Name: "ALIceEmployee", Role: "employee"},
+		{Name: "ALI%_!", Role: "customer"}, {Name: "Bob", Role: "customer"},
+		{Name: "AliOther", Role: "customer"}, {Name: "AliceAdmin", Role: "admin"},
+	}
+	if err := db.Create(&users).Error; err != nil {
+		t.Fatal(err)
+	}
+	repo := NewPostgresUserRepo(db)
+	opts := &repository.PageSeekOptions{Search: "aLI", Role: "customer", Sort: "role", Order: "desc", Offset: 1, RecordLimit: 2}
+	page, err := repo.Fetch(opts)
+	if err != nil || len(page) != 2 || page[0].ID != users[2].ID || page[1].ID != users[4].ID {
+		t.Fatalf("role filter or stable tie ordering failed: %+v, %v", page, err)
+	}
+	count, err := repo.Count(opts)
+	if err != nil || count != 3 {
+		t.Fatalf("wrong filtered count: %d, %v", count, err)
+	}
+	page, err = repo.Fetch(&repository.PageSeekOptions{Search: "%_!", Role: "customer", RecordLimit: 10})
+	if err != nil || len(page) != 1 || page[0].ID != users[2].ID {
+		t.Fatalf("literal user search failed: %+v, %v", page, err)
+	}
+	opts.Direction, opts.StartId = repository.SeekDirectionAfter, users[5].ID
+	count, err = repo.Count(opts)
+	if err != nil || count != 3 {
+		t.Fatalf("count did not ignore paging: %d, %v", count, err)
+	}
+}

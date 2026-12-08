@@ -1,33 +1,69 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import useToken from '../App/useToken';
-import { dateTime } from '../../utils/format';
+import { dateTime, positiveInteger } from '../../utils/format';
 
-export default function ResourceList({ title, singular, readPage, columns, allowCreate = true }) {
+const pageSizes = [20, 50, 100];
+const defaultSortOptions = [{ value: 'id', label: 'ID' }];
+const defaults = { q: '', role: '', owner_id: '', sort: 'id', order: 'asc', limit: '20' };
+
+function validate(options, sortOptions) {
+  if (!/^\d+$/.test(String(options.offset)) || !Number.isSafeInteger(Number(options.offset))) return 'Page offset must be a non-negative integer.';
+  if (!pageSizes.includes(Number(options.limit))) return 'Choose a page size of 20, 50, or 100.';
+  if (!sortOptions.some(option => option.value === options.sort)) return 'Choose a valid sort field.';
+  if (!['asc', 'desc'].includes(options.order)) return 'Choose ascending or descending order.';
+  if (options.role && !['admin', 'employee', 'customer'].includes(options.role)) return 'Choose a valid user role.';
+  if (options.owner_id && !positiveInteger(options.owner_id)) return 'Owner ID must be a positive integer.';
+  return '';
+}
+
+function serialize(options) {
+  const params = new URLSearchParams({ offset: String(options.offset), limit: String(options.limit), sort: options.sort, order: options.order });
+  for (const key of ['q', 'role', 'owner_id']) {
+    if (options[key]) params.set(key, options[key]);
+  }
+  return params;
+}
+
+export default function ResourceList({ title, singular, readList, columns, eyebrow, description, allowCreate = true, searchable = false, roleFilter = false, ownerFilter = false, sortOptions = defaultSortOptions }) {
   const { token } = useToken();
   const [params, setParams] = useSearchParams();
-  const initialCursor = params.get('start_id') || '0';
-  const cursor = Number(initialCursor);
-  const setCursor = value => setParams(value === 0 ? {} : { start_id: String(value) });
-  const [history, setHistory] = useState({});
-  const [limit, setLimit] = useState(20);
-  const [draftLimit, setDraftLimit] = useState('20');
+  const queryKey = params.toString();
+  const applied = useMemo(() => {
+    const query = new URLSearchParams(queryKey);
+    return {
+      offset: query.get('offset') || '0',
+      limit: query.get('limit') || defaults.limit,
+      sort: query.get('sort') || defaults.sort,
+      order: query.get('order') || defaults.order,
+      q: searchable ? query.get('q') || '' : '',
+      role: roleFilter ? query.get('role') || '' : '',
+      owner_id: ownerFilter ? query.get('owner_id') || '' : '',
+    };
+  }, [queryKey, searchable, roleFilter, ownerFilter]);
+  const [draft, setDraft] = useState(applied);
   const [revision, setRevision] = useState(0);
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(null);
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
+  const offset = Number(applied.offset);
+  const limit = Number(applied.limit);
+
+  useEffect(() => { setDraft(applied); setFormError(''); }, [applied]);
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    setError(''); setLoading(true); setRows([]); setHasNext(false);
-    if (!/^\d+$/.test(initialCursor) || !Number.isSafeInteger(cursor) || cursor < 0) {
-      setError('The starting ID must be a non-negative integer.'); setLoading(false);
+    setError(''); setLoading(true); setRows([]); setTotal(null); setHasNext(false);
+    const issue = validate(applied, sortOptions);
+    if (issue) {
+      setError(issue); setLoading(false);
       return () => controller.abort();
     }
-    // One extra record determines Next accurately without guessing from ID gaps or totals.
-    readPage(token, cursor, limit + 1, 'after', controller.signal).then(response => {
+    // Lookahead keeps Next accurate even when a final page contains exactly the page size.
+    readList(token, { ...applied, offset, limit: limit + 1 }, controller.signal).then(response => {
       if (!active) return;
       const data = response.data || [];
       setRows(data.slice(0, limit)); setHasNext(data.length > limit);
@@ -37,44 +73,82 @@ export default function ResourceList({ title, singular, readPage, columns, allow
       if (active) setError(error.message || 'Could not load records.');
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; controller.abort(); };
-  }, [token, cursor, limit, revision, readPage, initialCursor]);
-  function refresh(event) {
+  }, [token, applied, offset, limit, revision, readList, sortOptions]);
+
+  function change(event) {
+    const { name, value } = event.target;
+    setDraft(current => ({ ...current, [name]: value })); setFormError('');
+  }
+  function navigate(options) {
+    const next = serialize(options);
+    if (next.toString() === queryKey) setRevision(value => value + 1);
+    else setParams(next);
+  }
+  function apply(event) {
     event.preventDefault();
-    const size = Number(draftLimit);
-    if (!Number.isInteger(size) || size < 1 || size > 100) {
-      setError('Page size must be an integer from 1 to 100.'); return;
-    }
-    if (size !== limit) { setLimit(size); setCursor(0); setHistory({}); }
-    setRevision(value => value + 1);
+    const options = { ...draft, offset: '0' };
+    const issue = validate(options, sortOptions);
+    if (issue) { setFormError(issue); return; }
+    navigate(options);
   }
-  function next() {
-    const nextCursor = rows[rows.length - 1].ID;
-    setHistory(value => ({ ...value, [nextCursor]: cursor })); setCursor(nextCursor);
+  function clear() {
+    setDraft(defaults); setFormError(''); navigate({ ...defaults, offset: '0' });
   }
-  function previous() {
-    setCursor(history[cursor] || 0);
-  }
-  return <section>
-    <div className="section-heading"><h2>{title}</h2>{allowCreate && <Link to={`/${singular}`}>Create {singular}</Link>}</div>
-    <form className="toolbar" onSubmit={refresh}>
-      <label>Page size<input type="number" min="1" max="100" step="1" value={draftLimit} onChange={event => setDraftLimit(event.target.value)} /></label>
-      <button disabled={loading}>Refresh list</button>
+  const errorMessage = formError || error;
+  const displayedRange = rows.length ? `${offset + 1}–${offset + rows.length}` : '0';
+  return <section className="list-card" aria-labelledby={`${singular}-list-title`}>
+    <div className="section-heading">
+      <div>
+        {eyebrow && <p className="eyebrow">{eyebrow}</p>}
+        <h2 id={`${singular}-list-title`}>{title}</h2>
+        {description && <p>{description}</p>}
+      </div>
+      {allowCreate && <Link className="button button-primary" to={`/${singular}`}>Create {singular}</Link>}
+    </div>
+    <form className="list-toolbar" onSubmit={apply}>
+      {searchable && <label className="search-field">Search {title.toLowerCase()}
+        <input name="q" type="search" placeholder={`Search ${title.toLowerCase()} by name`} value={draft.q} onChange={change} />
+      </label>}
+      {roleFilter && <label className="filter-field">Role
+        <select name="role" value={draft.role} onChange={change}><option value="">All roles</option>
+          {['customer', 'employee', 'admin'].map(role => <option key={role} value={role}>{role}</option>)}
+        </select>
+      </label>}
+      {ownerFilter && <label className="filter-field">Owner ID
+        <input name="owner_id" type="number" min="1" step="1" placeholder="All owners" value={draft.owner_id} onChange={change} />
+      </label>}
+      <label className="filter-field">Sort by<select name="sort" value={draft.sort} onChange={change}>
+        {sortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select></label>
+      <label className="filter-field">Sort direction<select name="order" value={draft.order} onChange={change}>
+        <option value="asc">Ascending</option><option value="desc">Descending</option>
+      </select></label>
+      <label className="filter-field">Page size<select name="limit" value={draft.limit} onChange={change}>
+        {pageSizes.map(size => <option key={size} value={size}>{size}</option>)}
+      </select></label>
+      <div className="list-toolbar-actions">
+        <button className="button button-primary" type="submit">Apply filters</button>
+        <button className="button button-secondary" type="button" onClick={clear}>Clear filters</button>
+        <button className="button button-secondary" type="button" disabled={loading} onClick={() => setRevision(value => value + 1)}>Refresh list</button>
+      </div>
     </form>
-    {error && <p role="alert">{error}</p>}
-    {loading && <p role="status">Loading {title.toLowerCase()}…</p>}
-    {!loading && !error && rows.length === 0 && <p>No {title.toLowerCase()} found.</p>}
-    <div className="table-scroll"><table>
-      <thead><tr><th>ID</th>{columns.map(column => <th key={column.label}>{column.label}</th>)}<th>Last updated</th><th>Actions</th></tr></thead>
+    {errorMessage && <p className="error" role="alert">{errorMessage}</p>}
+    {loading && <p className="status" role="status">Loading {title.toLowerCase()}…</p>}
+    {!loading && !error && rows.length === 0 && <p className="empty-state">No {title.toLowerCase()} found.</p>}
+    <div className="table-scroll" tabIndex="0" role="region" aria-label={`${title} table`}><table aria-label={`${title} list`}>
+      <thead><tr><th scope="col">ID</th>{columns.map(column => <th scope="col" key={column.label}>{column.label}</th>)}<th scope="col">Last updated</th><th scope="col">Actions</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.ID}>
         <td>{row.ID}</td>{columns.map(column => <td key={column.label}>{column.render(row)}</td>)}
-        <td>{dateTime(row.UpdatedAt)}</td><td><Link to={`/${singular}?id=${row.ID}`}>View / edit {singular} {row.ID}</Link></td>
+        <td>{dateTime(row.UpdatedAt)}</td><td><Link className="table-action" to={`/${singular}?id=${row.ID}`}>View / edit {singular} {row.ID}</Link></td>
       </tr>)}</tbody>
     </table></div>
-    <div className="toolbar" aria-label="Pagination">
-      <button type="button" disabled={loading || cursor === 0} onClick={() => { setCursor(0); setHistory({}); }}>First</button>
-      <button type="button" disabled={loading || cursor === 0} onClick={previous}>Previous</button>
-      <span>{rows.length} displayed{total !== null ? ` · ${total} total` : ''}</span>
-      <button type="button" disabled={loading || !hasNext} onClick={next}>Next</button>
+    <div className="list-footer" role="group" aria-label="Pagination">
+      <span aria-live="polite">{loading ? 'Loading…' : `Showing ${displayedRange}${total !== null ? ` of ${total}` : ''} ${title.toLowerCase()}`}</span>
+      <div className="pagination-actions">
+        <button className="button button-secondary" type="button" disabled={loading || !Number.isSafeInteger(offset) || offset <= 0} onClick={() => navigate({ ...applied, offset: 0 })}>First</button>
+        <button className="button button-secondary" type="button" disabled={loading || !Number.isSafeInteger(offset) || offset <= 0} onClick={() => navigate({ ...applied, offset: Math.max(0, offset - limit) })}>Previous</button>
+        <button className="button button-secondary" type="button" disabled={loading || !hasNext} onClick={() => navigate({ ...applied, offset: offset + limit })}>Next</button>
+      </div>
     </div>
   </section>;
 }

@@ -18,23 +18,8 @@ type PostgresOrderRepo struct{ DB *gorm.DB }
 
 func NewPostgresOrderRepo(db *gorm.DB) repository.Order { return &PostgresOrderRepo{DB: db} }
 
-func scope(db *gorm.DB, seek *repository.PageSeekOptions) (*gorm.DB, error) {
-	if seek.OwnerID != nil {
-		db = db.Where("owner_id = ?", *seek.OwnerID)
-	}
-	switch seek.Direction {
-	case repository.SeekDirectionBefore:
-		return db.Where("id < ?", seek.StartId), nil
-	case repository.SeekDirectionAfter:
-		return db.Where("id > ?", seek.StartId), nil
-	case repository.SeekDirectionNone:
-		return db, nil
-	default:
-		return nil, errors.New("invalid seek direction")
-	}
-}
 func (r *PostgresOrderRepo) Count(seek *repository.PageSeekOptions) (int64, error) {
-	db, err := scope(r.DB.Model(&models.Order{}), seek)
+	db, err := repository.ApplyListFilters(r.DB.Model(&models.Order{}), seek, repository.ListOrders)
 	if err != nil {
 		return 0, err
 	}
@@ -43,16 +28,16 @@ func (r *PostgresOrderRepo) Count(seek *repository.PageSeekOptions) (int64, erro
 	return n, err
 }
 func (r *PostgresOrderRepo) Fetch(seek *repository.PageSeekOptions) ([]*models.Order, error) {
-	db, err := scope(r.DB, seek)
+	db, err := repository.ApplyListFilters(r.DB, seek, repository.ListOrders)
 	if err != nil {
 		return nil, err
 	}
-	ordering := "id ASC"
-	if seek.Direction == repository.SeekDirectionBefore {
-		ordering = "id DESC"
+	db, err = repository.ApplyListPage(db, seek, repository.ListOrders)
+	if err != nil {
+		return nil, err
 	}
 	orders := make([]*models.Order, 0)
-	err = db.Order(ordering).Limit(seek.RecordLimit).Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).Find(&orders).Error
+	err = db.Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).Find(&orders).Error
 	if seek.Direction == repository.SeekDirectionBefore {
 		sort.Slice(orders, func(i, j int) bool { return orders[i].ID < orders[j].ID })
 	}

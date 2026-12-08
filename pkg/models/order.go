@@ -19,6 +19,7 @@ type Order struct {
 	gorm.Model
 	Version     int64       `json:"version" gorm:"not null;default:1"`
 	OwnerID     uint        `json:"ownerid" gorm:"index;not null"`
+	OwnerName   string      `json:"ownername,omitempty" gorm:"-"`
 	Items       []*Item     `json:"items"`
 	PaymentInfo PaymentInfo `json:"paymentinfo" gorm:"embedded"`
 	TaxRate     float64     `json:"taxrate"`

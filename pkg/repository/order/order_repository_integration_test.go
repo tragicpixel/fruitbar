@@ -86,6 +86,9 @@ func TestOrderTransactionsOwnershipAndPrices(t *testing.T) {
 
 func TestOrderPaginationFiltersOwnerBeforeLimit(t *testing.T) {
 	db := testdb.Open(t)
+	if err := db.Create(&[]models.User{{Name: "first", Password: "hash", Role: "customer"}, {Name: "second", Password: "hash", Role: "customer"}}).Error; err != nil {
+		t.Fatal(err)
+	}
 	for _, id := range []uint{1, 2, 3, 4, 5} {
 		o := models.Order{OwnerID: 1}
 		if id%2 == 0 {
@@ -158,6 +161,9 @@ func TestOrderItemReplacementRemovesLinesAndFailedCreateRollsBack(t *testing.T) 
 
 func TestOrderOwnerFilterPrecedesOffsetSortAndCount(t *testing.T) {
 	db := testdb.Open(t)
+	if err := db.Create(&[]models.User{{Name: "first", Password: "hash", Role: "customer"}, {Name: "second", Password: "hash", Role: "customer"}}).Error; err != nil {
+		t.Fatal(err)
+	}
 	orders := []models.Order{
 		{OwnerID: 1, Total: 5}, {OwnerID: 2, Total: 100}, {OwnerID: 1, Total: 5},
 		{OwnerID: 1, Total: 3}, {OwnerID: 2, Total: 2}, {OwnerID: 1, Total: 9},

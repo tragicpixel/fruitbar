@@ -138,6 +138,7 @@ try {
   });
   const ownList = await request('orders?limit=1000', { token: customerToken });
   check(ownList.data.length === 1 && ownList.data[0].ID === order.ID && ownList.range?.endsWith('/1'), 'Customer order list or count is incorrect');
+  check(ownList.data[0].ownername === renamedUser, 'Customer order list did not include the current account name');
 
   stage = 'list search, filters, sorting, and offsets';
   const query = encodeURIComponent(runName);
@@ -151,6 +152,7 @@ try {
   check(single(userPage).ID === user.ID && userPage.range === `users=${user.ID}-${user.ID}/1`, 'User name/role filters returned the wrong record or count');
   const ownerPage = await request(`orders?owner_id=${user.ID}&sort=total&order=desc&limit=1`, { token: adminToken });
   check(single(ownerPage).ID === order.ID && ownerPage.range === `orders=${order.ID}-${order.ID}/1`, 'Order owner filter or total sort returned the wrong record or count');
+  check(single(ownerPage).ownername === renamedUser, 'Filtered order list did not include the current account name');
   await request(`orders?owner_id=${user.ID}`, { token: seedCustomerToken, expected: 403 });
   await request('products?sort=unsupported', { token: adminToken, expected: 400 });
   await request(`products?sort=${encodeURIComponent('price DESC; SELECT 1')}`, { token: adminToken, expected: 400 });

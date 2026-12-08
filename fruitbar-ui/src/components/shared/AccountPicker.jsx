@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { readAccounts } from '../../api/UserAPI';
+import { positiveInteger } from '../../utils/format';
 import Field from './Field';
 
 const pageSize = 50;
 
-export default function AccountPicker({ token, value, onChange, readOnly = false, error }) {
+export default function AccountPicker({ token, value, onChange, readOnly = false, error, id = 'order-owner', name = 'ownerid', required = true, emptyLabel = 'Choose an account' }) {
   const [accounts, setAccounts] = useState([]);
   const [selected, setSelected] = useState(null);
   const [search, setSearch] = useState('');
@@ -39,7 +40,7 @@ export default function AccountPicker({ token, value, onChange, readOnly = false
     let active = true;
     const controller = new AbortController();
     setSelectedError('');
-    if (!value) { setSelected(null); return () => controller.abort(); }
+    if (!positiveInteger(value)) { setSelected(null); return () => controller.abort(); }
     readAccounts(token, { id: value }, controller.signal)
       .then(response => {
         if (!active) return;
@@ -62,14 +63,14 @@ export default function AccountPicker({ token, value, onChange, readOnly = false
   }
 
   return <div className="account-picker">
-    <Field id="order-owner" label="Account" error={error}>
-      <select name="ownerid" required value={value} disabled={readOnly || loading} onChange={event => {
+    <Field id={id} label="Account" error={error}>
+      <select name={name} required={required} value={value} disabled={readOnly || loading} onChange={event => {
         const id = event.target.value;
         setSelected(accounts.find(account => String(account.ID) === id) || null);
         onChange(id);
       }}>
-        <option value="">Choose an account</option>
-        {unresolved && <option value={value}>{selectedError ? 'Account unavailable' : 'Loading account…'}</option>}
+        <option value="">{emptyLabel}</option>
+        {unresolved && <option value={value}>{selectedError || !positiveInteger(value) ? 'Account unavailable' : 'Loading account…'}</option>}
         {selectedOutsidePage && <option value={current.ID}>{current.name}</option>}
         {options.map(account => <option key={account.ID} value={account.ID}>{account.name}</option>)}
       </select>
@@ -77,9 +78,9 @@ export default function AccountPicker({ token, value, onChange, readOnly = false
     {readOnly && <p className="field-help">Orders are assigned to your account.</p>}
     {!readOnly && <>
       <div className="account-search">
-        <label htmlFor="order-account-search">Search accounts</label>
+        <label htmlFor={`${id}-search`}>Search accounts</label>
         <div className="account-search-controls">
-          <input id="order-account-search" type="search" value={search} placeholder="Search by name" onChange={event => setSearch(event.target.value)} onKeyDown={event => {
+          <input id={`${id}-search`} type="search" value={search} placeholder="Search by name" onChange={event => setSearch(event.target.value)} onKeyDown={event => {
             if (event.key === 'Enter') { event.preventDefault(); findAccounts(); }
           }} />
           <button type="button" onClick={findAccounts}>Find accounts</button>

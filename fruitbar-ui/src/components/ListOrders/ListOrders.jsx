@@ -4,7 +4,7 @@ import { readOrdersList } from '../../api/OrderAPI';
 import { money } from '../../utils/format';
 import useToken from '../App/useToken';
 const columns = [
-  { label: 'Owner', render: order => order.ownerid },
+  { label: 'Account', render: order => order.ownername || 'Account unavailable' },
   { label: 'Items', render: order => (order.items || []).reduce((count, item) => count + item.quantity, 0) },
   { label: 'Total', render: order => money(order.total) },
 ];

@@ -93,7 +93,7 @@ paths:
     get:
       tags: [Users]
       operationId: getAccounts
-      summary: Look up account names for order ownership
+      summary: Look up account names for order ownership and filtering
       description: |
         Admins and employees can look up any existing account, including staff.
         Customers receive only their own account, with that scope applied before
@@ -572,7 +572,7 @@ components:
     OwnerIDFilter:
       name: owner_id
       in: query
-      description: Filter by a positive owner ID. Admins and employees may choose any ID; customers may supply only their own ID and receive 403 for another ID. No matching orders produces an empty page. Customer ownership restrictions apply even when this parameter is omitted. This query parameter is owner_id, distinct from the ownerid field in request bodies.
+      description: Filter by a positive owner ID. The staff UI selects this ID using the named account picker and stores it in the URL. Admins and employees may choose any ID; customers may supply only their own ID and receive 403 for another ID. No matching orders produces an empty page. Customer ownership restrictions apply even when this parameter is omitted. This query parameter is owner_id, distinct from the ownerid field in request bodies.
       schema: {type: integer, minimum: 1, maximum: 9223372036854775807}
     ProductSort:
       name: sort
@@ -744,6 +744,7 @@ components:
           properties:
             version: {$ref: '#/components/schemas/Version'}
             ownerid: {type: integer, minimum: 1}
+            ownername: {type: string, readOnly: true, description: Current account name included on collection GET responses. Resolved in a batch for the returned page; omitted from single-record reads and write responses. Account renames appear on the next list refresh.}
             items: {type: array, items: {$ref: '#/components/schemas/OrderItem'}}
             paymentinfo: {$ref: '#/components/schemas/PaymentInfo'}
             taxrate: {type: number, readOnly: true, description: Server-configured fractional rate; demo uses 0.05.}

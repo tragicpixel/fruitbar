@@ -25,6 +25,8 @@ it('keeps the selected account when searching and paging, and chooses accounts b
   await screen.findByRole('option', { name: selected.name });
   await waitFor(() => expect(screen.getByLabelText('Account')).toBeEnabled());
   expect(screen.getByLabelText('Account')).toHaveValue('1');
+  expect(screen.getByLabelText('Account')).toBeRequired();
+  expect(screen.getByLabelText('Account')).toHaveAttribute('name', 'ownerid');
   fireEvent.click(screen.getByRole('button', { name: 'Next accounts' }));
   await screen.findByRole('option', { name: later.name });
   expect(screen.getByLabelText('Account')).toHaveValue('1');
@@ -74,4 +76,18 @@ it('ignores a late name lookup after a different account is selected', async () 
   finishFirst({ data: [{ ID: 1, name: 'Outdated account' }] });
   await waitFor(() => expect(screen.getByLabelText('Account')).toHaveValue('2'));
   expect(screen.queryByRole('option', { name: 'Outdated account' })).not.toBeInTheDocument();
+});
+
+it('supports an optional named filter without changing the editor defaults', async () => {
+  readAccounts.mockResolvedValue({ data: [{ ID: 3, name: 'Customer' }] });
+  render(<Picker initial="" id="account-filter" name="owner_id" required={false} emptyLabel="All accounts" />);
+  await screen.findByRole('option', { name: 'Customer' });
+  const picker = screen.getByLabelText('Account');
+  expect(picker).toHaveAttribute('id', 'account-filter');
+  expect(picker).toHaveAttribute('name', 'owner_id');
+  expect(picker).not.toBeRequired();
+  expect(picker).toHaveValue('');
+  expect(screen.getByRole('option', { name: 'All accounts' })).toBeInTheDocument();
+  expect(screen.getByLabelText('Search accounts')).toHaveAttribute('id', 'account-filter-search');
+  expect(readAccounts).toHaveBeenCalledTimes(1);
 });

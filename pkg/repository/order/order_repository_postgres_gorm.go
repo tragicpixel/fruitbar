@@ -44,12 +44,48 @@ func (r *PostgresOrderRepo) Fetch(ctx context.Context, seek *repository.PageSeek
 		return nil, err
 	}
 	orders := make([]*models.Order, 0)
-	err = db.Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).Find(&orders).Error
+	if err := db.Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).Find(&orders).Error; err != nil {
+		return nil, err
+	}
+	if err := populateOwnerNames(r.DB.WithContext(ctx), orders); err != nil {
+		return nil, err
+	}
 	if seek.Direction == repository.SeekDirectionBefore {
 		sort.Slice(orders, func(i, j int) bool { return orders[i].ID < orders[j].ID })
 	}
-	return orders, err
+	return orders, nil
 }
+
+// populateOwnerNames reads only the public account projection for this page.
+// It shares Fetch's context so the extra query cannot extend its database budget.
+func populateOwnerNames(db *gorm.DB, orders []*models.Order) error {
+	if len(orders) == 0 {
+		return nil
+	}
+	ids := make([]uint, 0, len(orders))
+	names := make(map[uint]string, len(orders))
+	for _, order := range orders {
+		if _, seen := names[order.OwnerID]; !seen {
+			ids = append(ids, order.OwnerID)
+			names[order.OwnerID] = ""
+		}
+	}
+	var accounts []models.AccountOption
+	if err := db.Model(&models.User{}).Select("id", "name").Where("id IN ?", ids).Find(&accounts).Error; err != nil {
+		return err
+	}
+	if len(accounts) != len(ids) {
+		return errors.New("one or more order owners are unavailable")
+	}
+	for _, account := range accounts {
+		names[account.ID] = account.Name
+	}
+	for _, order := range orders {
+		order.OwnerName = names[order.OwnerID]
+	}
+	return nil
+}
+
 func (r *PostgresOrderRepo) Exists(ctx context.Context, id uint) (_ bool, err error) {
 	ctx, cancel := repository.DatabaseContext(ctx)
 	defer cancel()

@@ -55,6 +55,7 @@ nav a:hover, nav a.active { color: var(--green-dark); background: var(--wash); }
 .list-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; padding: 20px 28px; border-block: 1px solid var(--line); background: #fafbf8; }
 .list-toolbar .search-field { flex: 1 1 180px; }
 .list-toolbar .filter-field { flex: 0 1 150px; }
+.list-toolbar .account-picker { flex: 1 1 280px; min-width: 0; margin-bottom: 0; }
 .list-toolbar label { max-width: 100%; }
 .list-toolbar input, .list-toolbar select { min-height: 42px; padding: 9px 10px; }
 .list-toolbar-actions, .pagination-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -149,6 +150,7 @@ td a { font-weight: 600; white-space: nowrap; font-size: 12px; }
   .section-heading .button { font-size: 12px; padding: 8px 12px; white-space: nowrap; }
   .list-toolbar { padding: 18px; gap: 12px 10px; }
   .list-toolbar .search-field { flex-basis: 100%; }
+  .list-toolbar .account-picker { flex-basis: 100%; }
   .list-toolbar .filter-field { flex: 1 1 calc(50% - 10px); }
   .list-toolbar-actions { width: 100%; }
   .list-toolbar-actions button { flex: 1 1 auto; }

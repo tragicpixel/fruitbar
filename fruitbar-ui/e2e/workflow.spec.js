@@ -48,7 +48,28 @@ async function confirmAction(page, action, accept) {
   ]);
 }
 
-test('employee selects an account by name and persists the owner without gaining user management', async ({ page, records }) => {
+async function listAction(page, action) {
+  await expect(page.getByRole('button', { name: 'Refresh list', exact: true })).toBeEnabled();
+  const [response] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/orders'),
+    action(),
+  ]);
+  expect(response.status()).toBe(200);
+  await expect(page.getByRole('button', { name: 'Refresh list', exact: true })).toBeEnabled();
+  return new URL(response.url()).searchParams;
+}
+
+async function findAccount(page, name) {
+  await page.getByRole('searchbox', { name: 'Search accounts', exact: true }).fill(name);
+  const [response] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === '/api/users/accounts' && new URL(response.url()).searchParams.get('q') === name),
+    page.getByRole('button', { name: 'Find accounts', exact: true }).click(),
+  ]);
+  expect(response.status()).toBe(200);
+  await expect(page.getByRole('combobox', { name: 'Account', exact: true })).toBeEnabled();
+}
+
+test('named accounts persist through staff order editing, filtering, history, and customer lists', async ({ page, records }, testInfo) => {
   await login(page);
   await page.getByRole('link', { name: 'Create product', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill(records.name);
@@ -94,6 +115,60 @@ test('employee selects an account by name and persists the owner without gaining
     await expect(page.getByRole('status').filter({ hasText: `Successfully updated order ${order.ID}.` })).toBeVisible();
     await page.getByRole('link', { name: /Back to orders/ }).click();
     await expect(page.getByRole('heading', { name: 'Orders', exact: true })).toBeVisible();
+
+    await expect(account).toHaveValue('');
+    await expect(account.locator('option:checked')).toHaveText('All accounts');
+    await findAccount(page, 'customer');
+    await account.selectOption({ label: 'customer' });
+    // Searching for another account must not replace the selected filter.
+    await findAccount(page, 'employee');
+    await expect(account.locator('option:checked')).toHaveText('customer');
+    await expect(account).toHaveValue(String(ownerid));
+    await expect(account.getByRole('option', { name: 'employee', exact: true })).toHaveCount(1);
+    await page.getByRole('combobox', { name: 'Sort direction', exact: true }).selectOption('desc');
+    const filtered = await listAction(page, () => page.getByRole('button', { name: 'Apply filters', exact: true }).click());
+    expect(filtered.get('owner_id')).toBe(String(ownerid));
+    expect(filtered.get('offset')).toBe('0');
+    expect(new URL(page.url()).searchParams.get('owner_id')).toBe(String(ownerid));
+    const table = page.getByRole('table', { name: 'Orders list', exact: true });
+    await expect(table.getByRole('columnheader', { name: 'Account', exact: true })).toHaveAttribute('scope', 'col');
+    const ownedRow = table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: String(order.ID), exact: true }) });
+    await expect(ownedRow.getByRole('cell', { name: 'customer', exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('named-order-list.png'), fullPage: true });
+
+    await page.reload();
+    await expect(account).toHaveValue(String(ownerid));
+    await expect(account.locator('option:checked')).toHaveText('customer');
+    await expect(ownedRow.getByRole('cell', { name: 'customer', exact: true })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get('owner_id')).toBe(String(ownerid));
+    const cleared = await listAction(page, () => page.getByRole('button', { name: 'Clear filters', exact: true }).click());
+    expect(cleared.has('owner_id')).toBe(false);
+    await expect(account).toHaveValue('');
+    await expect(account.locator('option:checked')).toHaveText('All accounts');
+    await expect(page.getByRole('searchbox', { name: 'Search accounts', exact: true })).toHaveValue('');
+    const restored = await listAction(page, () => page.goBack());
+    expect(restored.get('owner_id')).toBe(String(ownerid));
+    await expect(account).toHaveValue(String(ownerid));
+    await expect(account.locator('option:checked')).toHaveText('customer');
+    await expect(ownedRow.getByRole('cell', { name: 'customer', exact: true })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get('owner_id')).toBe(String(ownerid));
+
+    // The same real order is visible by account name when its customer signs in.
+    await page.getByRole('button', { name: 'Log out', exact: true }).click();
+    await login(page, 'customer');
+    await page.getByRole('link', { name: 'Orders', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Orders', exact: true })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Account', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('searchbox', { name: 'Search accounts', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Users', exact: true })).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Sort direction', exact: true }).selectOption('desc');
+    const ownOrders = await listAction(page, () => page.getByRole('button', { name: 'Apply filters', exact: true }).click());
+    expect(ownOrders.has('owner_id')).toBe(false);
+    await expect(table.getByRole('columnheader', { name: 'Account', exact: true })).toBeVisible();
+    await expect(ownedRow.getByRole('cell', { name: 'customer', exact: true })).toBeVisible();
+    for (const row of await table.locator('tbody tr').all()) {
+      await expect(row.getByRole('cell').first()).toHaveText('customer');
+    }
     expect(unexpectedDialogs).toEqual([]);
   } finally {
     page.off('dialog', dismissUnexpected);

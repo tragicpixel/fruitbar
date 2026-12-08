@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import useToken from '../App/useToken';
 import { dateTime, positiveInteger } from '../../utils/format';
 import Field, { useFieldErrors } from './Field';
+import AccountPicker from './AccountPicker';
 
 const pageSizes = [20, 50, 100];
 const defaultSortOptions = [{ value: 'id', label: 'ID' }];
@@ -15,7 +16,7 @@ function validate(options, sortOptions) {
   if (!sortOptions.some(option => option.value === options.sort)) issues.sort = 'Choose a valid sort field.';
   if (!['asc', 'desc'].includes(options.order)) issues.order = 'Choose ascending or descending order.';
   if (options.role && !['admin', 'employee', 'customer'].includes(options.role)) issues.role = 'Choose a valid user role.';
-  if (options.owner_id && !positiveInteger(options.owner_id)) issues.owner_id = 'Owner ID must be a positive integer.';
+  if (options.owner_id && !positiveInteger(options.owner_id)) issues.owner_id = 'Choose a valid account.';
   return issues;
 }
 
@@ -33,6 +34,7 @@ export default function ResourceList({ title, singular, readList, columns, eyebr
   const queryKey = params.toString();
   const applied = useMemo(() => {
     const query = new URLSearchParams(queryKey);
+    const owner = ownerFilter ? query.get('owner_id') || '' : '';
     return {
       offset: query.get('offset') || '0',
       limit: query.get('limit') || defaults.limit,
@@ -40,11 +42,12 @@ export default function ResourceList({ title, singular, readList, columns, eyebr
       order: query.get('order') || defaults.order,
       q: searchable ? query.get('q') || '' : '',
       role: roleFilter ? query.get('role') || '' : '',
-      owner_id: ownerFilter ? query.get('owner_id') || '' : '',
+      owner_id: positiveInteger(owner) ? String(Number(owner)) : owner,
     };
   }, [queryKey, searchable, roleFilter, ownerFilter]);
   const [draft, setDraft] = useState(applied);
   const [revision, setRevision] = useState(0);
+  const [accountRevision, setAccountRevision] = useState(0);
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(null);
   const [hasNext, setHasNext] = useState(false);
@@ -90,15 +93,11 @@ export default function ResourceList({ title, singular, readList, columns, eyebr
     event.preventDefault();
     const options = { ...draft, offset: '0' };
     const issues = validate(options, sortOptions);
-    // A partially typed number has an empty value but is not an empty filter.
-    if (event.currentTarget.elements.namedItem('owner_id')?.validity.badInput) issues.owner_id = 'Owner ID must be a positive integer.';
     if (!validation.check(issues, event.currentTarget)) return;
     navigate(options);
   }
-  function clear(event) {
-    const owner = event.currentTarget.form.elements.namedItem('owner_id');
-    // Incomplete numbers report an empty value, so React may skip the DOM reset.
-    if (owner) owner.value = '';
+  function clear() {
+    setAccountRevision(value => value + 1);
     setDraft(defaults); validation.clearAll(); navigate({ ...defaults, offset: '0' });
   }
   const errorMessage = Object.values(validation.errors)[0] || error;
@@ -123,9 +122,9 @@ export default function ResourceList({ title, singular, readList, columns, eyebr
           {['customer', 'employee', 'admin'].map(role => <option key={role} value={role}>{role}</option>)}
         </select>
       </Field>}
-      {ownerFilter && <Field className="filter-field" id={`${singular}-filter-owner`} label="Owner ID" error={fieldError('owner_id')}>
-        <input name="owner_id" type="number" min="1" step="1" placeholder="All owners" value={draft.owner_id} onChange={change} />
-      </Field>}
+      {ownerFilter && <AccountPicker key={accountRevision} id={`${singular}-filter-account`} name="owner_id" token={token} value={draft.owner_id} required={false} emptyLabel="All accounts" error={fieldError('owner_id')} onChange={owner_id => {
+        setDraft(current => ({ ...current, owner_id })); validation.clear('owner_id');
+      }} />}
       <Field className="filter-field" id={`${singular}-filter-sort`} label="Sort by" error={fieldError('sort')}><select name="sort" value={draft.sort} onChange={change}>
         {sortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select></Field>

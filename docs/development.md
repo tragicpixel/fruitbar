@@ -123,7 +123,7 @@ Order workflow tests cover employee account selection by name, persistence of th
 
 Cleanup regressions let a product or order POST commit, then drop its response before the browser receives it. An independent check verifies that teardown removes those records and preserves similarly named products and unrelated orders. Cleanup records creation requests before waiting for responses; missing IDs are recovered using the exact unique product name or the order's owner and run-specific product. Recovery and deletion are bounded; unresolved writes fail the test.
 
-Form regressions exercise incomplete numeric Owner ID input, an intentionally empty owner filter, and clearing stale password-mismatch errors after either field changes. A recording regression checks that a failed product reload cannot be mistaken for a persisted zero stock value.
+Order-list regressions exercise named account filtering, invalid owner IDs in bookmarked URLs, clearing picker state, and restoring selection after reload or navigation. Customers see their own account names without a staff account filter. Form regressions also cover clearing stale password-mismatch errors after either field changes. A recording regression checks that a failed product reload cannot be mistaken for a persisted zero stock value.
 
 The default target is `http://127.0.0.1:3000`; set `FRUITBAR_E2E_BASE_URL` to use another demo instance. `make test-e2e` runs the same suite once dependencies and Chromium are installed.
 

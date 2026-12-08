@@ -4,6 +4,14 @@ These notes record local verification at specific stages of development. Counts 
 
 For reproducible commands and prerequisites, see the [development guide](development.md#tests-and-builds). The [CI workflow](../.github/workflows/ci.yml) defines automated verification.
 
+## December 8, 2026: named order lists and account filters
+
+- Go vet and the full Go suite passed with PostgreSQL, race detection, and coverage reporting.
+- Repository and API regressions verified current account names, one minimal account lookup per page, pagination and filtering, caller cancellation, and customer ownership restrictions. The response-only name field requires no database migration.
+- All 103 frontend tests and the production build passed, including optional account selection, invalid bookmarked filters, clearing picker state, and preserving selected accounts during search.
+- The rebuilt local Docker demo passed all 49 HTTP smoke checks and all 16 Chromium tests. Browser coverage includes named rows, account filtering, reload and browser-history restoration, and customer lists without staff filters.
+- Desktop and 320px mobile screenshots were reviewed. Smoke and browser fixtures removed their temporary business records; idempotency tombstones remain intentionally.
+
 ## December 8, 2026: idempotent order creation and service errors
 
 - Go vet and the full Go suite passed with PostgreSQL, race detection, and coverage reporting.

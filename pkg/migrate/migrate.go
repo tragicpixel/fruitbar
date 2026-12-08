@@ -48,6 +48,9 @@ func up(ctx context.Context, db *sql.DB, files fs.FS) error {
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", advisoryLockKey); err != nil {
 		return fmt.Errorf("acquire migration lock: %w", err)
 	}
+	if err := selectMigrationSchema(ctx, tx); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version BIGINT PRIMARY KEY CHECK (version > 0),
 		name TEXT NOT NULL,

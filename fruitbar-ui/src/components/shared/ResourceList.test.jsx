@@ -162,6 +162,30 @@ it('connects invalid owner filters to their control, focuses them, and clears th
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+it('rejects an incomplete numeric owner filter but lets an actually empty field clear the filter', async () => {
+  start('/orders?owner_id=17', ListOrders, () => response([], 0));
+  await screen.findByText('No orders found.');
+  const owner = screen.getByLabelText('Owner ID');
+  fireEvent.change(owner, { target: { value: '' } });
+  // Browsers expose incomplete numbers such as "1e" as value="" with badInput=true.
+  const validity = owner.validity;
+  let badInput = true;
+  vi.spyOn(owner, 'validity', 'get').mockImplementation(() => ({ ...validity, badInput }));
+  fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+  expect(owner).toHaveFocus();
+  expect(owner).toHaveAttribute('aria-invalid', 'true');
+  expect(owner).toHaveAccessibleDescription('Owner ID must be a positive integer.');
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(new URLSearchParams(window.location.search).get('owner_id')).toBe('17');
+
+  badInput = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(lastQuery()).not.toHaveProperty('owner_id');
+  expect(owner).not.toHaveAttribute('aria-invalid');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
 it('exposes invalid URL controls and keyboard-accessible table scrolling with row and column headings', async () => {
   start('/products?sort=unknown', ListProducts, () => response([apple], 1));
   await screen.findByRole('alert');

@@ -13,7 +13,12 @@ export default function ViewEditUser() {
   const [showPassword, setShowPassword] = useState(false);
   const validation = useFieldErrors(editor.record, id);
   const canEdit = claims.UserRole === 'admin';
-  const change = event => { validation.clear(event.target.name); setForm(value => ({ ...value, [event.target.name]: event.target.value })); };
+  const change = event => {
+    const { name, value } = event.target;
+    validation.clear(name);
+    if (name === 'password') validation.clear('confirmation');
+    setForm(current => ({ ...current, [name]: value }));
+  };
   function submit(event) {
     event.preventDefault();
     const issues = {};

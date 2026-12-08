@@ -101,6 +101,21 @@ func validateLegacy(ctx context.Context, tx *sql.Tx) error {
 	} {
 		constraints[key] = true
 	}
+	// PostgreSQL deparses author whitespace and redundant parentheses for us.
+	// Compare these baseline pg_get_expr(..., false) forms exactly: normalizing
+	// SQL text ourselves could change literals, operators, or casts. Names may
+	// differ, but unknown extra checks can reject otherwise valid application data.
+	checks := map[string]string{
+		"users|c|role":            `(role = ANY (ARRAY['admin'::text, 'employee'::text, 'customer'::text]))`,
+		"products|c|price":        `(price > (0)::numeric)`,
+		"products|c|num_in_stock": `(num_in_stock >= 0)`,
+		"orders|c|tax_rate":       `((tax_rate >= (0)::numeric) AND (tax_rate <= (1)::numeric))`,
+		"orders|c|subtotal":       `(subtotal >= (0)::numeric)`,
+		"orders|c|tax":            `(tax >= (0)::numeric)`,
+		"orders|c|total":          `(total >= (0)::numeric)`,
+		"items|c|quantity":        `((quantity >= 1) AND (quantity <= 1000000))`,
+		"items|c|unit_price":      `(unit_price > (0)::numeric)`,
+	}
 	rows, err = tx.QueryContext(ctx, `SELECT rel.relname, c.contype::text,
 		COALESCE((SELECT string_agg(a.attname, ',' ORDER BY k.ordinality)
 			FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, ordinality)
@@ -110,7 +125,8 @@ func validateLegacy(ctx context.Context, tx *sql.Tx) error {
 			FROM unnest(c.confkey) WITH ORDINALITY AS k(attnum, ordinality)
 			JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.attnum), ''),
 		c.confdeltype::text, c.convalidated,
-		COALESCE(ref.relnamespace = rel.relnamespace, true)
+		COALESCE(ref.relnamespace = rel.relnamespace, true),
+		COALESCE(pg_get_expr(c.conbin, c.conrelid, false), '')
 		FROM pg_constraint c JOIN pg_class rel ON rel.oid = c.conrelid
 		JOIN pg_namespace n ON n.oid = rel.relnamespace
 		LEFT JOIN pg_class ref ON ref.oid = c.confrelid
@@ -119,15 +135,21 @@ func validateLegacy(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	for rows.Next() {
-		var table, kind, names, reference, referenceNames, deletion string
+		var table, kind, names, reference, referenceNames, deletion, expression string
 		var validated, sameSchema bool
-		if err := rows.Scan(&table, &kind, &names, &reference, &referenceNames, &deletion, &validated, &sameSchema); err != nil {
+		if err := rows.Scan(&table, &kind, &names, &reference, &referenceNames, &deletion, &validated, &sameSchema, &expression); err != nil {
 			rows.Close()
 			return err
 		}
 		key := strings.Join([]string{table, kind, names}, "|")
 		if kind == "f" {
 			key += "|" + strings.Join([]string{reference, referenceNames, deletion}, "|")
+		}
+		if kind == "c" {
+			if expected, ok := checks[key]; !ok || expression != expected {
+				rows.Close()
+				return fmt.Errorf("CHECK predicate on %s does not match the initial schema", table)
+			}
 		}
 		if validated && sameSchema {
 			delete(constraints, key)

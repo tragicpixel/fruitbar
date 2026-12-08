@@ -89,7 +89,10 @@ export default function ResourceList({ title, singular, readList, columns, eyebr
   function apply(event) {
     event.preventDefault();
     const options = { ...draft, offset: '0' };
-    if (!validation.check(validate(options, sortOptions), event.currentTarget)) return;
+    const issues = validate(options, sortOptions);
+    // A partially typed number has an empty value but is not an empty filter.
+    if (event.currentTarget.elements.namedItem('owner_id')?.validity.badInput) issues.owner_id = 'Owner ID must be a positive integer.';
+    if (!validation.check(issues, event.currentTarget)) return;
     navigate(options);
   }
   function clear() {

@@ -68,6 +68,8 @@ Versioned SQL lives in [database/migrations](database/migrations). `0001_initial
 
 The migrator records applied versions and checksums in `schema_migrations`, serializes concurrent runs with a PostgreSQL advisory lock, and commits pending migrations together in a transaction. An error rolls the transaction back. Repeated runs do nothing; changed or unknown applied migrations are rejected. The supported demo schema from before migrations is validated and registered as version 1 without rerunning seed inserts.
 
+Before writing migration history, the migrator checks that visible Fruitbar tables and history resolve to the intended schema. An ambiguous `search_path` or temporary table shadowing a Fruitbar relation is rejected. Set the database role's `search_path` to the intended persistent schema before retrying. Legacy adoption also verifies the stored CHECK expressions and rejects changed or additional predicates; renamed constraints and formatting changes are accepted.
+
 Compose runs migrations automatically on startup. To apply them explicitly:
 
 ```sh
@@ -120,7 +122,9 @@ Two cleanup regressions let a product or order POST commit to the real database,
 
 The suite also checks stale edits in two separate browser sessions and keyboard navigation, associated field errors, and scrollable tables at a 320px viewport.
 
-Verification after the accessibility, migration, and conflict changes passed on December 8, 2026: Go vet and the full Go suite with PostgreSQL, 43 frontend tests, the production build, 49 HTTP smoke checks, and all five Chromium tests. The existing Docker database's four table row counts and data checksums matched before and after migration, a second migration run, and the test suites. Migration integration tests also cover fresh setup, rollback, concurrent runs, and preservation of existing records and ID sequences.
+Form regressions exercise incomplete numeric Owner ID input in a real browser, confirm that an intentionally empty field still clears the filter, and verify that correcting either password field removes stale mismatch errors.
+
+Verification after the accessibility, migration, conflict, and review fixes passed on December 8, 2026: Go vet and the full Go suite with PostgreSQL, 49 frontend tests, the production build, 49 HTTP smoke checks, and all seven Chromium tests. The existing Docker database's four table row counts and data checksums matched before and after migration, a second migration run, and the test suites. Migration integration tests also cover fresh setup, rollback, concurrent runs, preservation of existing records and ID sequences, ambiguous schema paths, temporary table shadows, and changed or additional CHECK predicates.
 
 The default target is `http://127.0.0.1:3000`; set `FRUITBAR_E2E_BASE_URL` to use another demo instance. `make test-e2e` runs the same suite once dependencies are installed. Unit tests remain separate under `npm test`.
 

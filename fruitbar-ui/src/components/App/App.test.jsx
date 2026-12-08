@@ -301,6 +301,39 @@ it('keeps password guidance associated when showing a UTF-8 length error', async
   expect(requests('PUT')).toHaveLength(0);
 });
 
+it.each(['Password', 'Confirm password'])('clears a corrected password mismatch when editing %s without clearing unrelated errors', async field => {
+  start('/user?id=23', () => response({ data: [user] }));
+  await screen.findByDisplayValue(user.name);
+  fireEvent.change(screen.getByLabelText('Username'), { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Password1!' } });
+  fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'Different1!' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Update user' }));
+  expect(screen.getByLabelText('Confirm password')).toHaveAccessibleDescription('Passwords must match.');
+  fireEvent.change(screen.getByLabelText(field), { target: { value: field === 'Password' ? 'Different1!' : 'Password1!' } });
+  expect(screen.getByLabelText('Confirm password')).not.toHaveAttribute('aria-invalid');
+  expect(screen.getByLabelText('Confirm password')).not.toHaveAttribute('aria-describedby');
+  expect(screen.getByLabelText('Username')).toHaveAccessibleDescription('Enter a username.');
+  expect(requests('PUT')).toHaveLength(0);
+});
+
+it.each([
+  ['1!', 'Password must contain 8–72 UTF-8 bytes.'],
+  ['Password!', 'Password must contain a number.'],
+  ['Password1', 'Password must contain a special character such as !, @, #, or ?.'],
+])('preserves password policy errors when the confirmation is corrected to %s', async (password, message) => {
+  start('/user?id=23', () => response({ data: [user] }));
+  await screen.findByDisplayValue(user.name);
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: password } });
+  fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'Different1!' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Update user' }));
+  fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: password } });
+  expect(screen.getByLabelText('Confirm password')).not.toHaveAttribute('aria-invalid');
+  expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(expect.stringContaining(message));
+  expect(screen.getByRole('alert')).toHaveTextContent(message);
+  expect(requests('PUT')).toHaveLength(0);
+});
+
 it('focuses add-item and saved-quantity errors and gives order rows proper headings', async () => {
   start('/order', () => response({ data: [product] }));
   await screen.findByRole('option', { name: '🍎 Apple' });

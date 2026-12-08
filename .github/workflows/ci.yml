@@ -44,6 +44,7 @@ jobs:
           curl --fail http://localhost:3000/api/orders/health
           curl --fail http://localhost:3000/api/users/health
           curl --fail http://localhost:3000/api/products/health
+          node scripts/smoke-test.mjs
       - name: Container logs
         if: failure()
         run: docker compose logs

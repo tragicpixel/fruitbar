@@ -35,6 +35,8 @@ Stop with `docker compose down`. Database data remains in the `fruitbar-demo-v2`
 
 Deleting a product or user referenced by an order returns a conflict instead of silently destroying order history. An admin cannot delete their own account. User management is admin-only; there is no public sign-up flow.
 
+![Order editor running from the Docker stack, showing saved line prices and the server-calculated total](docs/screenshots/order.jpg)
+
 ## Local development
 
 Requires Go 1.26+, Node.js 24.15+ (or 26+), and a fresh PostgreSQL 14+ database. The provided Compose database uses PostgreSQL 17.
@@ -75,7 +77,11 @@ go test -mod=mod ./...
 
 Without that variable, database tests are explicitly skipped. Unit tests still run. Tests cover authorization, invalid requests, JWT validation, password handling, zero-value updates, transactional rollback, pricing, pagination, and browser CRUD interactions.
 
-[GitHub Actions](.github/workflows/ci.yml) runs Go vet/tests with PostgreSQL, frontend tests/build, and a fresh Compose startup with HTTP health checks. No coverage percentage or successful remote CI run is claimed here.
+[GitHub Actions](.github/workflows/ci.yml) runs Go vet/tests with PostgreSQL, frontend tests/build, and a fresh Compose startup with HTTP health and CRUD smoke checks. No coverage percentage or successful remote CI run is claimed here.
+
+With the Compose stack running, `node scripts/smoke-test.mjs` checks the packaged app through nginx: seeded logins, CRUD persistence, totals, permissions, and protected references. It creates uniquely named test records and deletes only those records afterward. It requires the documented demo accounts. Set `FRUITBAR_SMOKE_BASE_URL` to test a different local address.
+
+Local Docker verification on December 8, 2026 passed: all five images built and containers became healthy, and the smoke test passed 36 HTTP checks. The APIs reported 503 while PostgreSQL was stopped and recovered to 200 after restart. A disposable record survived `docker compose down` followed by `docker compose up`; all test records were removed afterward. Browser checks confirmed login, direct order-link reload, and logout with no console errors.
 
 ## API and design
 

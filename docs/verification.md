@@ -1,8 +1,15 @@
 # Recorded local verification
 
-These results were recorded in the README during earlier development and are preserved here as historical evidence. Counts describe the suites at the time of each run; they are not current test totals or a claim about remote CI status. Editing this document does not rerun the checks.
+These notes record local verification at specific stages of development. Counts describe the suites at the time of each run; they are not a claim about remote CI status. Earlier results were moved here from the README.
 
 For reproducible commands and prerequisites, see the [development guide](development.md#tests-and-builds). The [CI workflow](../.github/workflows/ci.yml) defines automated verification.
+
+## December 8, 2026: account selection and unsaved drafts
+
+- Go vet and the full Go suite passed with PostgreSQL, including account lookup permissions, minimal response fields, search, pagination, and token revocation.
+- All 68 frontend tests passed, including account-picker loading and selection, canceled draft actions, pending-item saves, and reverted numeric values.
+- The production UI and users API images built and became healthy in the local Docker demo.
+- All 13 Chromium tests passed against that build, including employee account selection, customer restrictions, canceled navigation/history/reset/reload/logout, pending-item save cancellation, and failed-save draft retention.
 
 ## December 8, 2026: accessibility, migrations, and conflicting edits
 

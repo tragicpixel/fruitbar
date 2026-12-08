@@ -39,7 +39,9 @@ export const test = base.extend({
         const body = await response.json();
         if (!acceptingResponses) return;
         if (resource === 'login') {
-          if (typeof body.token === 'string' && body.token) token = body.token;
+          // Keep the initial cleanup session when a journey switches roles later.
+          // Mutating journeys start as admin so product teardown stays authorized.
+          if (!token && typeof body.token === 'string' && body.token) token = body.token;
           return;
         }
         const record = body.data?.[0];

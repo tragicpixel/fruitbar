@@ -125,9 +125,9 @@ test('recovers a committed order when its POST response is lost', async ({ page,
   await expect(page).toHaveURL(new RegExp(`/product\\?id=${product.ID}$`));
   await page.getByRole('link', { name: 'Orders', exact: true }).click();
   await page.getByRole('link', { name: 'Create order', exact: true }).click();
-  const ownerInput = page.getByLabel('Owner ID', { exact: true });
-  await expect(ownerInput).toHaveValue(/^[1-9]\d*$/);
-  const ownerid = Number(await ownerInput.inputValue());
+  const account = page.getByRole('combobox', { name: 'Account', exact: true });
+  await expect(account).toHaveValue(/^[1-9]\d*$/);
+  const ownerid = Number(await account.inputValue());
   expect(Number.isSafeInteger(ownerid) && ownerid > 0).toBe(true);
   const decoy = await decoyProduct(request, audit, `${records.name}-keep`);
   const decoyResponse = await request.post('/api/orders', {

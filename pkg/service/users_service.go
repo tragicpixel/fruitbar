@@ -36,6 +36,7 @@ const (
 	usersUpdateAPIRoute             = usersAPIBaseRoute
 	usersDeleteAPIRoute             = usersAPIBaseRoute
 	usersLoginAPIRoute              = usersAPIBaseRoute + "/login"
+	usersAccountsAPIRoute           = usersAPIBaseRoute + "/accounts"
 	usersPasswordFormatAPIRoute     = usersAPIBaseRoute + "/password-format"
 	usersListRolesAPIRoute          = usersAPIBaseRoute + "/list-roles"
 	usersPageMaxRecordLimitAPIRoute = usersAPIBaseRoute + "/page-max-record-limit"
@@ -61,6 +62,13 @@ func (s *UsersService) getReadAPIOptions() cors.Options {
 		AllowedURL:     UI_URL,
 		APIName:        "Read User",
 		AllowedMethods: []string{http.MethodGet},
+	}
+}
+func (s *UsersService) getAccountsAPIOptions() cors.Options {
+	return cors.Options{
+		AllowedURL:     UI_URL,
+		APIName:        "Account Lookup",
+		AllowedMethods: []string{http.MethodGet, http.MethodOptions},
 	}
 }
 func (s *UsersService) getUpdateAPIOptions() cors.Options {
@@ -119,6 +127,9 @@ func (s *UsersService) getCreateAPIHandler() func(http.ResponseWriter, *http.Req
 func (s *UsersService) getReadAPIHandler() func(http.ResponseWriter, *http.Request) {
 	return cors.SendPreflightHeaders(s.getReadAPIOptions(), s.Handler.IsAuthorized(s.Handler.GetUsers))
 }
+func (s *UsersService) getAccountsAPIHandler() func(http.ResponseWriter, *http.Request) {
+	return cors.SendPreflightHeaders(s.getAccountsAPIOptions(), s.Handler.IsAuthorized(s.Handler.GetAccounts))
+}
 func (s *UsersService) getUpdateAPIHandler() func(http.ResponseWriter, *http.Request) {
 	return cors.SendPreflightHeaders(s.getUpdateAPIOptions(), s.Handler.IsAuthorized(s.Handler.HasRole(s.Handler.UpdateUser, roles.Admin)))
 }
@@ -173,6 +184,7 @@ func (s *UsersService) NewUsersServiceRouter(db *driver.DB) *mux.Router {
 	r.HandleFunc(usersLoginAPIRoute, s.getLoginAPIHandler()).Methods(s.getLoginAPIOptions().AllowedMethods...)
 	r.HandleFunc(usersCreateAPIRoute, s.getCreateAPIHandler()).Methods(s.getCreateAPIOptions().AllowedMethods...)
 	r.HandleFunc(usersReadAPIRoute, s.getReadAPIHandler()).Methods(s.getReadAPIOptions().AllowedMethods...)
+	r.HandleFunc(usersAccountsAPIRoute, s.getAccountsAPIHandler()).Methods(s.getAccountsAPIOptions().AllowedMethods...)
 	r.HandleFunc(usersUpdateAPIRoute, s.getUpdateAPIHandler()).Methods(s.getUpdateAPIOptions().AllowedMethods...)
 	r.HandleFunc(usersDeleteAPIRoute, s.getDeleteAPIHandler()).Methods(s.getDeleteAPIOptions().AllowedMethods...)
 	r.HandleFunc(usersPasswordFormatAPIRoute, s.getPasswordFormatAPIHandler()).Methods(s.getPasswordFormatAPIOptions().AllowedMethods...)

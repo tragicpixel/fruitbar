@@ -21,7 +21,7 @@ info:
     the record before retrying. Successful writes increment version once; creates
     start at 1. Deletes retain their existing reference and permission checks.
 
-    GET collections return HTTP 200, including empty pages. The optional id query
+    User, product, and order GET collections return HTTP 200, including empty pages. The optional id query
     switches to single-record lookup (still a one-element data array) and takes
     precedence over all list parameters, which are ignored for single-record reads.
     Collections support offset/limit pagination, resource-specific sort fields, and
@@ -37,6 +37,11 @@ info:
     Its count includes all visible records matching the filters, independent of
     offset, limit, or cursor. Empty pages use 0-0. Customer ownership scope and
     all filters are applied before pagination and counting.
+
+    The account-label lookup at /users/accounts has a narrower contract: only ID
+    and name are exposed, lists sort by name with an ID tie-break and allow q,
+    limit (maximum/default 50), and offset. Its id lookup cannot be combined with
+    list parameters. Customers can look up only their own account.
 servers:
   - url: /api
 security:
@@ -75,6 +80,37 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /users/accounts:
+    get:
+      tags: [Users]
+      operationId: getAccounts
+      summary: Look up account names for order ownership
+      description: |
+        Admins and employees can look up any existing account, including staff.
+        Customers receive only their own account, with that scope applied before
+        search, counting, and pagination; requesting another ID returns 403 even
+        if it does not exist. No roles, passwords, versions, or timestamps are
+        exposed. Lists use name ascending and ascending ID as a tie-breaker.
+        Only id, q, limit, and offset are accepted, each at most once. Supplying
+        id cannot be combined with other parameters; a missing permitted account
+        returns 404. Lists always return an array, including when empty.
+      parameters:
+        - name: id
+          in: query
+          description: Read one permitted account; cannot be combined with list parameters.
+          schema: {type: integer, minimum: 1, maximum: 9223372036854775807}
+        - {$ref: '#/components/parameters/NameQuery'}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 50, default: 50}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200': {$ref: '#/components/responses/Accounts'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/ServerError'}
   /users:
     get:
@@ -570,6 +606,13 @@ components:
           writeOnly: true
           description: On creation or a nonblank update, 8-72 UTF-8 bytes, at least one Unicode digit and one allowed special character (see password-format). Blank/omitted on update preserves the current password.
         role: {$ref: '#/components/schemas/Role'}
+    AccountOption:
+      type: object
+      additionalProperties: false
+      required: [ID, name]
+      properties:
+        ID: {type: integer, minimum: 1}
+        name: {type: string}
     User:
       allOf:
         - {$ref: '#/components/schemas/Record'}
@@ -654,6 +697,11 @@ components:
             subtotal: {type: number, readOnly: true, description: Sum of quantity times saved unit price, computed in cents and returned in dollars.}
             tax: {type: number, readOnly: true, description: Rounded once to cents for the whole order.}
             total: {type: number, readOnly: true, description: Subtotal plus tax, in dollars.}
+    AccountEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/Envelope'}
+        - properties:
+            data: {type: array, items: {$ref: '#/components/schemas/AccountOption'}}
     UserEnvelope:
       allOf:
         - {$ref: '#/components/schemas/Envelope'}
@@ -675,6 +723,15 @@ components:
       properties:
         ok: {type: boolean}
   responses:
+    Accounts:
+      description: Account labels in data; only ID and name. Single-ID lookups return one item and omit Content-Range. List counts include only permitted matching accounts.
+      headers:
+        Content-Range:
+          description: Present only on list requests; accounts=firstID-lastID/matchingCount. Empty pages use accounts=0-0/matchingCount. The count preserves account scope and search but excludes pagination.
+          schema: {type: string, example: 'accounts=2-5/12'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AccountEnvelope'}
     Users:
       description: User records in data; one record for reads by ID and successful writes. No password fields.
       headers:

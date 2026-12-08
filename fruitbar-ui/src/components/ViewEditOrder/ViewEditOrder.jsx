@@ -6,19 +6,23 @@ import { money, positiveInteger } from '../../utils/format';
 import useRecordEditor from '../shared/useRecordEditor';
 import EditorStatus from '../shared/EditorStatus';
 import Field, { useFieldErrors, ValidationSummary } from '../shared/Field';
+import AccountPicker from '../shared/AccountPicker';
 const api = resourceAPI('orders');
 const empty = claims => ({ ownerid: String(claims.UserID || ''), paymentCash: true, items: [] });
 const decode = order => ({ ownerid: String(order.ownerid), paymentCash: order.paymentinfo?.cash ?? true, items: (order.items || []).map(item => ({ productid: item.productid, quantity: item.quantity, unitprice: item.unitprice })) });
+const numericValue = value => positiveInteger(value) ? Number(value) : value;
+const normalizeForm = form => ({ ...form, ownerid: numericValue(form.ownerid), items: form.items.map(item => ({ ...item, quantity: numericValue(item.quantity) })) });
 export default function ViewEditOrder() {
-  const editor = useRecordEditor({ singular: 'order', api, empty, decode });
+  const [productId, setProductId] = useState('');
+  const [quantity, setQuantity] = useState('1');
+  const editor = useRecordEditor({ singular: 'order', api, empty, decode, normalizeForm, extraDirty: productId !== '' || quantity !== '1' });
   const { id, token, claims, form, setForm, busy, loaded, record } = editor;
   const [catalog, setCatalog] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState('');
   const [catalogRevision, setCatalogRevision] = useState(0);
-  const [productId, setProductId] = useState('');
-  const [quantity, setQuantity] = useState('1');
   const validation = useFieldErrors(record, id);
+  useEffect(() => { setProductId(''); setQuantity('1'); }, [id]);
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
@@ -61,21 +65,25 @@ export default function ViewEditOrder() {
     if (existing && positiveInteger(combinedQuantity) && combinedQuantity <= 1000000) validation.clear(`quantity-${productid}`);
     setProductId(''); setQuantity('1'); editor.setError('');
   }
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
     const issues = {};
-    if (!positiveInteger(form.ownerid)) issues.ownerid = 'Owner ID must be a positive integer.';
+    if (!positiveInteger(form.ownerid)) issues.ownerid = 'Choose an account.';
     if (!form.items.length) issues.productId = 'Add at least one item.';
     form.items.forEach(item => {
       if (!positiveInteger(item.quantity) || Number(item.quantity) > 1000000) issues[`quantity-${item.productid}`] = 'Quantity must be a whole number from 1 to 1000000.';
     });
     if (!validation.check(issues, event.currentTarget)) return;
-    editor.save({ ownerid: Number(form.ownerid), items: form.items.map(item => ({ productid: item.productid, quantity: Number(item.quantity) })), paymentinfo: { cash: form.paymentCash } });
+    if ((productId !== '' || quantity !== '1') && !window.confirm('Save without the pending item? Its unsaved product selection and quantity will be discarded.')) return;
+    const saved = await editor.save({ ownerid: Number(form.ownerid), items: form.items.map(item => ({ productid: item.productid, quantity: Number(item.quantity) })), paymentinfo: { cash: form.paymentCash } });
+    if (saved) { setProductId(''); setQuantity('1'); }
   }
   return <section>
     <Link className="back-link" to="/orders">Back to orders</Link><div className="editor-card">
     <div className="editor-heading"><span className="eyebrow">Order management</span><h2>{id ? 'View / edit order' : 'Create order'}</h2><p>A few fresh picks, ready to keep track of.</p></div>
-    <EditorStatus editor={editor} />
+    <EditorStatus editor={{ ...editor, reload: () => {
+      if (editor.reload()) { validation.clearAll(); setProductId(''); setQuantity('1'); }
+    } }} />
     <ValidationSummary errors={validation.errors} />
     {catalogLoading && <p role="status">Loading product catalog…</p>}
     {catalogError && <p role="alert">{catalogError} <button type="button" onClick={() => setCatalogRevision(value => value + 1)}>Retry catalog</button></p>}
@@ -111,7 +119,7 @@ export default function ViewEditOrder() {
       </div>
       <p className="field-help">Saved items keep their original unit price when catalog prices change.</p>
       </div><aside className="order-summary" aria-label="Order details"><h3>Order details</h3>
-      <Field id="order-owner" label="Owner ID" error={validation.errors.ownerid}><input name="ownerid" type="number" min="1" step="1" required value={form.ownerid} readOnly={claims.UserRole === 'customer'} onChange={event => { validation.clear('ownerid'); setForm(value => ({ ...value, ownerid: event.target.value })); }} /></Field>
+      <AccountPicker token={token} value={form.ownerid} readOnly={claims.UserRole === 'customer'} error={validation.errors.ownerid} onChange={ownerid => { validation.clear('ownerid'); setForm(value => ({ ...value, ownerid })); }} />
       <label>Payment method<select value={form.paymentCash ? 'cash' : 'mock'} onChange={event => setForm(value => ({ ...value, paymentCash: event.target.value === 'cash' }))}>
         <option value="cash">Cash</option><option value="mock">Mock payment</option>
       </select></label>
@@ -121,7 +129,9 @@ export default function ViewEditOrder() {
       {record && <><p className="summary-price"><span>Saved total</span><strong>{money(record.total)}</strong></p><p className="field-help">Includes {money(record.tax)} tax.</p></>}</div>
       </aside></div>
       <div className="form-actions"><button className="button button-primary" type="submit" disabled={editor.conflict}>{id ? 'Update order' : 'Create order'}</button>
-        <button type="button" onClick={() => { validation.clearAll(); setProductId(''); setQuantity('1'); editor.reset(); }}>Reset changes</button>
+        <button type="button" onClick={() => {
+          if (editor.reset()) { validation.clearAll(); setProductId(''); setQuantity('1'); }
+        }}>Reset changes</button>
         {id && <button type="button" className="danger" disabled={editor.conflict} onClick={editor.remove}>Delete order</button>}
       </div>
     </fieldset></form>

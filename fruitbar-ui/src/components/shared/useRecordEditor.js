@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import useToken from '../App/useToken';
 import { positiveInteger } from '../../utils/format';
+import { useUnsavedChanges } from './UnsavedChanges';
 
-export default function useRecordEditor({ singular, api, empty, decode }) {
+const unchanged = form => form;
+
+export default function useRecordEditor({ singular, api, empty, decode, extraDirty = false, normalizeForm = unchanged }) {
   const [params] = useSearchParams();
   const id = params.get('id');
   const navigate = useNavigate();
@@ -24,6 +27,9 @@ export default function useRecordEditor({ singular, api, empty, decode }) {
   const [conflict, setConflict] = useState(false);
   const [loaded, setLoaded] = useState(!id);
   const [revision, setRevision] = useState(0);
+  const baseline = record ? decode(record) : empty(claims);
+  const dirty = loaded && (extraDirty || JSON.stringify(normalizeForm(form)) !== JSON.stringify(normalizeForm(baseline)));
+  const { confirmDiscard, markClean } = useUnsavedChanges(dirty);
   const userId = claims.UserID;
   useEffect(() => {
     let active = true;
@@ -56,7 +62,9 @@ export default function useRecordEditor({ singular, api, empty, decode }) {
       if (!item?.ID) throw new Error('The server did not return the saved record. Refresh before trying again.');
       setRecord(item); setForm(decode(item)); setLoaded(true);
       setMessage(`Successfully ${id ? 'updated' : 'created'} ${singular} ${item.ID}.`);
+      markClean();
       if (!id) navigate(`/${singular}?id=${item.ID}`, { replace: true });
+      return item;
     } catch (error) {
       if (mounted.current && currentContext.current === context) {
         setError(error.message || `Could not save ${singular}.`);
@@ -72,19 +80,29 @@ export default function useRecordEditor({ singular, api, empty, decode }) {
     setBusy(true); setError(''); setMessage('');
     try {
       await api.remove(token, id);
-      if (mounted.current && currentContext.current === context) navigate(`/${singular}s`);
+      if (mounted.current && currentContext.current === context) {
+        markClean();
+        navigate(`/${singular}s`);
+      }
     } catch (error) {
       if (mounted.current && currentContext.current === context) setError(error.message || `Could not delete ${singular}.`);
     } finally {
       if (mounted.current && currentContext.current === context) setBusy(false);
     }
   }
-  return { id, token, claims, record, form, setForm, busy, error, setError, message, loaded, conflict, save, remove,
-    reset: () => { setForm(record ? decode(record) : empty(claims)); setError(''); setMessage(''); },
+  return { id, token, claims, record, form, setForm, busy, error, setError, message, loaded, conflict, dirty, save, remove,
+    reset: () => {
+      if (!confirmDiscard('Reset changes? Your unsaved changes will be discarded.')) return false;
+      markClean();
+      setForm(record ? decode(record) : empty(claims)); setError(''); setMessage('');
+      return true;
+    },
     reload: () => {
-      if (conflict && !window.confirm('Reload the latest saved record? Your unsaved changes will be discarded.')) return;
+      if (!confirmDiscard('Reload the latest saved record? Your unsaved changes will be discarded.')) return false;
+      markClean();
       setMessage('');
       setRevision(value => value + 1);
+      return true;
     },
   };
 }

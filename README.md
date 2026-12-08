@@ -10,7 +10,7 @@ Fruitbar is a full-stack order-management application built with Go, React, and 
 
 - **Server-enforced permissions:** admins manage accounts and products; admins and employees manage all orders; customers can access only their own orders.
 - **Consistent order data:** order and item writes share a transaction. Saved line prices survive catalog price changes, totals are calculated in integer cents, and referenced accounts and products cannot be deleted.
-- **Conflicting-edit protection:** version checks reject stale updates. The editor keeps the draft and asks before reloading the latest record.
+- **Draft protection:** version checks reject stale updates, and unsaved edits prompt before navigation, reset, reload, or logout. Failed saves preserve the draft.
 - **Usable forms and lists:** search, filters, sorting, and pagination run against the full dataset and stay in the URL. Forms associate errors with controls and focus the first invalid field.
 - **Verification across layers:** Go unit and PostgreSQL integration tests, React component tests, HTTP smoke checks, and Chromium journeys through the running Docker application.
 
@@ -38,7 +38,7 @@ Stop with `docker compose down`; data remains in the `fruitbar-demo-v2` volume. 
 ## Try it
 
 1. Log in as admin, create a product, and find it using search. Edit its stock to zero and reload to confirm persistence.
-2. Create an order, change its quantities, and save. Reload to check the server-calculated total, then delete the order and its now-unreferenced product.
+2. Create an order, choose its account by name, change quantities, and save. Reload to check the server-calculated total, then delete the order and its now-unreferenced product.
 3. Log in as customer to explore access to that account's orders.
 4. Open the same product in two browser sessions. Save in one, then save in the other to see the stale-edit warning and preserved draft.
 

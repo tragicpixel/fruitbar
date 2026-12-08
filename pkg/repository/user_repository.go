@@ -6,6 +6,9 @@ import (
 
 // User provides an interface for performing operations on a repository of user accounts.
 type User interface {
+	// LookupAccounts returns account labels and their matching count. A non-nil
+	// accountID restricts both the count and page to that account before filtering.
+	LookupAccounts(seek *PageSeekOptions, accountID *uint) ([]models.AccountOption, int64, error)
 	// Count returns the count of all the records matching the supplied seek options.
 	Count(seek *PageSeekOptions) (count int64, err error)
 	// Fetch returns the users in the repository matching the supplied seek options.

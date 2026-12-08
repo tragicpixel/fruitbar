@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { createBrowserRouter, Navigate, Route, RouterProvider, Routes } from 'react-router-dom';
 import './App.css';
 import Login from '../Login/Login';
 import useToken, { AuthProvider } from './useToken';
@@ -11,10 +11,11 @@ import ListUsers from '../ListUsers/ListUsers';
 import ViewEditUser from '../ViewEditUser/ViewEditUser';
 import Navbar from '../Navbar/Navbar';
 import Brand from '../shared/Brand';
+import { UnsavedChangesProvider } from '../shared/UnsavedChanges';
 function AuthenticatedApp() {
   const { token, setToken, claims } = useToken();
   if (!token) return <Login setToken={setToken} />;
-  return <div className="app-shell">
+  return <UnsavedChangesProvider><div className="app-shell">
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className="app-header"><div className="header-inner"><h1><Brand /></h1><Navbar /></div></header>
     <main id="main-content" className="wrapper" tabIndex="-1"><Routes>
@@ -26,8 +27,11 @@ function AuthenticatedApp() {
       <Route path="/orders" element={<ListOrders />} />
       <Route path="*" element={<Navigate to="/products" replace />} />
     </Routes></main>
-  </div>;
+  </div></UnsavedChangesProvider>;
 }
-export default function App() {
-  return <AuthProvider><BrowserRouter><AuthenticatedApp /></BrowserRouter></AuthProvider>;
+export function createAppRouter() {
+  return createBrowserRouter([{ path: '*', element: <AuthProvider><AuthenticatedApp /></AuthProvider> }]);
+}
+export default function App({ router }) {
+  return <RouterProvider router={router} />;
 }

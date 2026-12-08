@@ -57,7 +57,7 @@ export default function ViewEditUser() {
       <Field id="user-confirmation" label="Confirm password" error={validation.errors.confirmation}><input name="confirmation" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required={!id || Boolean(form.password)} value={form.confirmation} onChange={change} /></Field></div>
       <button className="button-text password-toggle" type="button" aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{showPassword ? 'Hide passwords' : 'Show passwords'}</button></div>
       <div className="form-actions"><button className="button button-primary" type="submit" disabled={editor.conflict}>{id ? 'Update user' : 'Create user'}</button>
-      <button type="button" onClick={() => { validation.clearAll(); editor.reset(); }}>Reset changes</button>
+      <button type="button" onClick={() => { if (editor.reset()) validation.clearAll(); }}>Reset changes</button>
       {id && Number(id) !== claims.UserID && <button type="button" className="danger" disabled={editor.conflict} onClick={editor.remove}>Delete user</button>}</div>
     </fieldset></form>
   </div></section>;

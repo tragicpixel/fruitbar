@@ -21,6 +21,30 @@ type PostgresUserRepo struct{ DB *gorm.DB }
 
 func NewPostgresUserRepo(db *gorm.DB) repository.User { return &PostgresUserRepo{DB: db} }
 
+func (r *PostgresUserRepo) LookupAccounts(seek *repository.PageSeekOptions, accountID *uint) ([]models.AccountOption, int64, error) {
+	query := r.DB.Model(&models.User{})
+	if accountID != nil {
+		query = query.Where("id = ?", *accountID)
+	}
+	query, err := repository.ApplyListFilters(query, seek, repository.ListUsers)
+	if err != nil {
+		return nil, 0, err
+	}
+	var count int64
+	if err := query.Count(&count).Error; err != nil {
+		return nil, 0, err
+	}
+	query, err = repository.ApplyListPage(query, seek, repository.ListUsers)
+	if err != nil {
+		return nil, 0, err
+	}
+	accounts := make([]models.AccountOption, 0)
+	if err := query.Select("id", "name").Find(&accounts).Error; err != nil {
+		return nil, 0, err
+	}
+	return accounts, count, nil
+}
+
 func (r *PostgresUserRepo) Count(seek *repository.PageSeekOptions) (int64, error) {
 	query, err := repository.ApplyListFilters(r.DB.Model(&models.User{}), seek, repository.ListUsers)
 	if err != nil {

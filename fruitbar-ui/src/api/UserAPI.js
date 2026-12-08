@@ -1,4 +1,4 @@
-import { resourceAPI } from './client';
+import { request, resourceAPI } from './client';
 const api = resourceAPI('users');
 export const pageDirectionAfter = 'after';
 export const pageDirectionBefore = 'before';
@@ -8,3 +8,4 @@ export const readUsersPage = api.page;
 export const readUsersList = api.list;
 export const updateUserFull = api.update;
 export const deleteUser = api.remove;
+export const readAccounts = (token, query, signal) => request('users/accounts', { token, query, signal });

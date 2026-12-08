@@ -41,9 +41,11 @@ The browser uses one origin; nginx routes requests to three Go processes. All th
 - **Permissions belong on the server.** Admins manage products and users; admins and employees manage all orders; customers can access only their own orders. Passwords are bcrypt hashed, and API responses omit them. There is no public registration flow.
 - **Orders own their saved prices.** The server reads catalog prices, stores line-price snapshots, and calculates totals using integer cents with tax rounded once. Editing an existing order preserves those saved prices. Clients submit product IDs and quantities rather than trusted totals. Order and item writes share a transaction; referenced products and users cannot be deleted. See [order persistence](../pkg/repository/order/order_repository_postgres_gorm.go) and [total calculations](../pkg/models/order.go).
 - **Stale forms cannot silently overwrite changes.** Updates carry the last-read record version. A mismatch returns a specific conflict response without applying the write. The editor keeps the draft and asks before reloading the latest record; it does not attempt automatic merging. See the [shared editor hook](../fruitbar-ui/src/components/shared/useRecordEditor.js).
+- **Drafts survive canceled actions.** Unsaved changes prompt before leaving a page, using browser history, resetting, or logging out. Reloading or closing the tab uses the browser's native warning when supported. Failed saves retain the draft; successful saves establish a clean baseline. Order drafts include product selections that have not yet been added as items; saving without that pending item requires confirmation.
+- **Order ownership uses account names.** Staff can search and page through a name picker; the current selection stays available when it falls outside the results. A dedicated lookup returns only account IDs and names. Customers see only their own account, and full user management remains admin-only.
 - **Lists and forms support everyday use.** Name search, filters, allowlisted sorting, and pagination run against the full matching dataset. Applied list options stay in the URL. Forms associate errors with controls and focus the first invalid field.
 
-![Order editor with saved line prices and the server-calculated total](screenshots/order.jpg)
+![Order editor with a named account picker, saved line prices, and the server-calculated total](screenshots/order.jpg)
 
 ## API and runtime behavior
 

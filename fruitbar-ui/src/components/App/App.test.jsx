@@ -2,18 +2,29 @@ import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import App from './App';
+import App, { createAppRouter } from './App';
 const timestamp = '2026-12-08T10:00:00Z';
 const product = { ID: 7, version: 1, name: 'Apple', symbol: '🍎', price: 1.25, numInStock: 100, CreatedAt: timestamp, UpdatedAt: timestamp };
 const user = { ID: 23, version: 1, name: 'Customer Twenty Three', role: 'customer', CreatedAt: timestamp, UpdatedAt: timestamp };
 const order = { ID: 8, version: 1, ownerid: 1, paymentinfo: { cash: false }, items: [{ productid: 7, quantity: 2, unitprice: 1.25 }], subtotal: 2.5, tax: 0.13, total: 2.63, CreatedAt: timestamp, UpdatedAt: timestamp };
+const routers = [];
+const accounts = [{ ID: 1, name: 'admin' }, { ID: 2, name: 'employee' }, { ID: user.ID, name: user.name }];
 function response(body, status = 200, range) {
   return { ok: status < 400, status, headers: new Headers(range ? { 'Content-Range': range } : {}), json: async () => body };
 }
 function start(path, handler) {
   window.history.replaceState({}, '', path);
-  vi.stubGlobal('fetch', vi.fn(async (url, options) => handler(new URL(url, 'http://localhost'), options)));
-  return render(<App />);
+  vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+    const parsed = new URL(url, 'http://localhost');
+    if (parsed.pathname === '/api/users/accounts') {
+      const data = parsed.searchParams.has('id') ? accounts.filter(account => account.ID === Number(parsed.searchParams.get('id'))) : accounts;
+      return response({ data }, 200, `accounts=0-0/${data.length}`);
+    }
+    return handler(parsed, options);
+  }));
+  const router = createAppRouter();
+  routers.push(router);
+  return render(<App router={router} />);
 }
 function requests(method) { return fetch.mock.calls.filter(([, options]) => options.method === method); }
 beforeEach(() => {
@@ -21,7 +32,7 @@ beforeEach(() => {
   localStorage.setItem('token', JSON.stringify(`header.${btoa(JSON.stringify({ UserID: 1, UserRole: 'admin' }))}.signature`));
   vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); routers.splice(0).forEach(router => router.dispose()); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('displays a UTF-8 JWT username with accents, CJK, and emoji in the account header', async () => {
   const name = 'José 山田 👩🏽‍💻';
@@ -117,7 +128,7 @@ it('creates an order without an id, combines duplicate products, and sends the o
   await waitFor(() => expect(screen.getByRole('button', { name: 'Update order' })).toBeEnabled());
 });
 
-it('uses Enter to add an order item and ignores an unsubmitted add-item draft when saving', async () => {
+it('uses Enter to add an order item and confirms discarding an unsubmitted add-item draft when saving', async () => {
   let saved = order;
   start('/order', (url, options) => {
     if (url.pathname === '/api/products') return response({ data: [product] });
@@ -133,8 +144,37 @@ it('uses Enter to add an order item and ignores an unsubmitted add-item draft wh
   fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: 'invalid draft' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create order' }));
   await screen.findByText('Successfully created order 8.');
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Save without the pending item?'));
   expect(JSON.parse(requests('POST')[0][1].body).items).toEqual([{ productid: 7, quantity: 2 }]);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Update order' })).toBeEnabled());
+});
+
+it('preserves a pending item when saving is canceled and discards it only with consent after a successful save', async () => {
+  const banana = { ...product, ID: 9, name: 'Banana', symbol: '🍌' };
+  start('/order?id=8', (url, options) => {
+    if (url.pathname === '/api/products') return response({ data: [product, banana] });
+    if (options.method === 'PUT') return response({ data: [{ ...order, ...JSON.parse(options.body), version: 2 }] });
+    return response({ data: url.searchParams.has('id') ? [order] : [] });
+  });
+  await screen.findByLabelText('Quantity for Apple');
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: '9' } });
+  fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: '4' } });
+  window.confirm.mockReturnValue(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Update order' }));
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Save without the pending item?'));
+  expect(requests('PUT')).toHaveLength(0);
+  expect(screen.getByLabelText('Product')).toHaveValue('9');
+  expect(screen.getByLabelText('Quantity to add')).toHaveValue('4');
+  window.confirm.mockReturnValue(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Update order' }));
+  await screen.findByText('Successfully updated order 8.');
+  expect(JSON.parse(requests('PUT')[0][1].body).items).toEqual([{ productid: 7, quantity: 2 }]);
+  expect(screen.getByLabelText('Product')).toHaveValue('');
+  expect(screen.getByLabelText('Quantity to add')).toHaveValue('1');
+  window.confirm.mockClear();
+  fireEvent.click(screen.getByRole('link', { name: 'Back to orders' }));
+  await screen.findByRole('heading', { name: 'Orders' });
+  expect(window.confirm).not.toHaveBeenCalled();
 });
 
 it('loads order items, resets item changes, recovers from save failure, and deletes an order', async () => {
@@ -364,17 +404,17 @@ it('preserves existing order errors while validating and adding another product'
   fireEvent.change(screen.getByLabelText('Product'), { target: { value: '7' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
   fireEvent.change(screen.getByLabelText('Quantity for Apple'), { target: { value: '0' } });
-  fireEvent.change(screen.getByLabelText('Owner ID'), { target: { value: '0' } });
+  fireEvent.change(screen.getByLabelText('Account'), { target: { value: '' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create order' }));
   expect(screen.getByLabelText('Quantity for Apple')).toHaveAttribute('aria-invalid', 'true');
-  expect(screen.getByLabelText('Owner ID')).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByLabelText('Account')).toHaveAttribute('aria-invalid', 'true');
 
   fireEvent.change(screen.getByLabelText('Product'), { target: { value: '9' } });
   fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: '0' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
   expect(screen.getByLabelText('Quantity to add')).toHaveFocus();
   expect(screen.getByLabelText('Quantity for Apple')).toHaveAccessibleDescription('Quantity must be a whole number from 1 to 1000000.');
-  expect(screen.getByLabelText('Owner ID')).toHaveAccessibleDescription('Owner ID must be a positive integer.');
+  expect(screen.getByLabelText('Account')).toHaveAccessibleDescription('Choose an account.');
 
   fireEvent.change(screen.getByLabelText('Quantity to add'), { target: { value: '2' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
@@ -382,14 +422,14 @@ it('preserves existing order errors while validating and adding another product'
   expect(screen.getByLabelText('Quantity to add')).not.toHaveAttribute('aria-invalid');
   expect(screen.getByLabelText('Quantity for Apple')).toHaveAttribute('aria-invalid', 'true');
   expect(screen.getByLabelText('Quantity for Apple')).toHaveAccessibleDescription('Quantity must be a whole number from 1 to 1000000.');
-  expect(screen.getByLabelText('Owner ID')).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByLabelText('Account')).toHaveAttribute('aria-invalid', 'true');
 
   // Adding to the invalid row itself can correct it; only that row's error should clear.
   fireEvent.change(screen.getByLabelText('Product'), { target: { value: '7' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
   expect(screen.getByLabelText('Quantity for Apple')).toHaveValue(1);
   expect(screen.getByLabelText('Quantity for Apple')).not.toHaveAttribute('aria-invalid');
-  expect(screen.getByLabelText('Owner ID')).toHaveAccessibleDescription('Owner ID must be a positive integer.');
+  expect(screen.getByLabelText('Account')).toHaveAccessibleDescription('Choose an account.');
   expect(requests('POST')).toHaveLength(0);
 });
 
@@ -414,4 +454,23 @@ it('offers a described reload action for conflicting edits while preserving the 
   fireEvent.click(reload);
   await screen.findByDisplayValue('Latest saved apple');
   expect(screen.getByRole('button', { name: 'Update product' })).toBeEnabled();
+});
+
+it.each([
+  ['/product?id=7', 'Stock', '1e2', '100', 'products', product],
+  ['/order?id=8', 'Quantity for Apple', '2e0', '2', 'orders', order],
+])('protects invalid integer drafts and accepts reverted values in %s', async (path, label, invalid, original, resource, record) => {
+  start(path, url => response({ data: url.pathname === '/api/products' ? [product] : [record] }));
+  const input = await screen.findByLabelText(label);
+  await waitFor(() => expect(input).toBeEnabled());
+  fireEvent.change(input, { target: { value: invalid } });
+  window.confirm.mockReturnValue(false);
+  fireEvent.click(screen.getByRole('link', { name: `Back to ${resource}` }));
+  await waitFor(() => expect(window.confirm).toHaveBeenCalledTimes(1));
+  expect(input.value).toBe(invalid);
+  fireEvent.change(input, { target: { value: original } });
+  window.confirm.mockClear();
+  fireEvent.click(screen.getByRole('link', { name: `Back to ${resource}` }));
+  await screen.findByRole('heading', { name: resource === 'products' ? 'Products' : 'Orders' });
+  expect(window.confirm).not.toHaveBeenCalled();
 });

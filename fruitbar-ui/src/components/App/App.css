@@ -106,6 +106,12 @@ td a { font-weight: 600; white-space: nowrap; font-size: 12px; }
 .add-item-controls { display: grid; grid-template-columns: minmax(0,1fr) 100px auto; align-items: end; gap: 10px; padding: 18px 0; }
 .order-summary { padding: 22px; border: 1px solid #dae4d6; border-radius: 12px; background: #f5f8f0; align-self: start; }
 .order-summary > label, .order-summary > .field { margin-bottom: 18px; }
+.account-picker { margin-bottom: 18px; }
+.account-search { margin-top: 12px; }
+.account-search-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 7px; }
+.account-search-controls input { min-width: 0; flex: 1 1 120px; }
+.account-search-controls button, .account-pages button, .account-picker .field-error button { font-size: 12px; padding: 8px 10px; }
+.account-pages { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .summary-price { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }
 .summary-price strong { color: var(--green); font-size: 23px; letter-spacing: -.04em; }
 .order-summary .field-help { margin-bottom: 16px; }

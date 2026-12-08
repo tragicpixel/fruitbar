@@ -7,8 +7,11 @@ import Field, { useFieldErrors, ValidationSummary } from '../shared/Field';
 const api = resourceAPI('products');
 const empty = () => ({ name: '', symbol: '🍎', price: '', numInStock: '0' });
 const decode = product => ({ name: product.name, symbol: product.symbol, price: String(product.price), numInStock: String(product.numInStock) });
+const numericValue = value => value !== '' && Number.isFinite(Number(value)) ? Number(value) : value;
+const stockValue = value => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : value;
+const normalizeForm = form => ({ ...form, price: numericValue(form.price), numInStock: stockValue(form.numInStock) });
 export default function ViewEditProduct() {
-  const editor = useRecordEditor({ singular: 'product', api, empty, decode });
+  const editor = useRecordEditor({ singular: 'product', api, empty, decode, normalizeForm });
   const { id, form, setForm, busy, loaded, claims } = editor;
   const validation = useFieldErrors(editor.record, id);
   const canEdit = claims.UserRole === 'admin';
@@ -43,7 +46,7 @@ export default function ViewEditProduct() {
       <Field id="product-stock" label="Stock" error={validation.errors.numInStock}><input name="numInStock" aria-describedby="stock-help" type="number" required min="0" step="1" value={form.numInStock} onChange={change} /></Field>
       </div><p id="stock-help" className="field-help">Stock is a manual count. Creating an order does not change it.</p></div>
       {canEdit && <div className="form-actions"><button className="button button-primary" type="submit" disabled={editor.conflict}>{id ? 'Update product' : 'Create product'}</button>
-      <button type="button" onClick={() => { validation.clearAll(); editor.reset(); }}>Reset changes</button>
+      <button type="button" onClick={() => { if (editor.reset()) validation.clearAll(); }}>Reset changes</button>
       {id && <button type="button" className="danger" disabled={editor.conflict} onClick={editor.remove}>Delete product</button>}</div>}
     </fieldset></form>
     </div></section>;

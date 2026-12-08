@@ -97,6 +97,8 @@ npm run test:e2e
 
 The suite uses the documented demo accounts and the real APIs and database. The CRUD journey creates a product, creates and edits an order, reloads both records to verify persistence and totals, deletes them through the UI, and logs out. Other tests cover stale edits in separate browser sessions, keyboard navigation, associated field errors, and scrollable tables at a 320px viewport.
 
+Order workflow tests cover employee account selection by name, persistence of the selected owner, and the customer's fixed account. Draft checks exercise canceled navigation, browser history, reset, native reload warnings, and logout, along with failed saves and navigation after successful saves.
+
 Cleanup regressions let a product or order POST commit, then drop its response before the browser receives it. An independent check verifies that teardown removes those records and preserves similarly named products and unrelated orders. Cleanup records creation requests before waiting for responses; missing IDs are recovered using the exact unique product name or the order's owner and run-specific product. Recovery and deletion are bounded; unresolved writes fail the test.
 
 Form regressions exercise incomplete numeric Owner ID input, an intentionally empty owner filter, and clearing stale password-mismatch errors after either field changes. A recording regression checks that a failed product reload cannot be mistaken for a persisted zero stock value.

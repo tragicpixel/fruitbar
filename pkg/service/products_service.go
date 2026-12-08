@@ -137,6 +137,7 @@ func NewProductsService(config *ProductsServiceConfig) (*ProductsService, error)
 // NewProductsServiceRouter creates and returns a new http router for the product listing service.
 func (s *ProductsService) NewProductsServiceRouter(db *driver.DB) *mux.Router {
 	r := mux.NewRouter()
+	r.Use(requestDeadline)
 
 	r.HandleFunc(productsAPIBaseRoute, cors.SendPreflightHeaders(s.getProductsEndpointOptions(), nil)).Methods(http.MethodOptions)
 	r.HandleFunc(productsCreateAPIRoute, s.getCreateAPIHandler()).Methods(s.getCreateAPIOptions().AllowedMethods...)

@@ -139,6 +139,7 @@ func NewOrdersService(config *OrdersServiceConfig) (*OrdersService, error) {
 // NewOrdersServiceRouter creates and returns a new http router for the data entry service.
 func (s *OrdersService) NewOrdersServiceRouter(db *driver.DB) *mux.Router {
 	r := mux.NewRouter()
+	r.Use(requestDeadline)
 
 	r.HandleFunc(ordersAPIBaseRoute, cors.SendPreflightHeaders(s.getOrdersEndpointOptions(), nil)).Methods(http.MethodOptions)
 	r.HandleFunc(ordersCreateAPIRoute, s.getCreateAPIHandler()).Methods(s.getCreateAPIOptions().AllowedMethods...)

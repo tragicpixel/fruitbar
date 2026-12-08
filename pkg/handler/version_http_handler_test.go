@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,7 +20,7 @@ type versionProductRepo struct {
 	version int64
 }
 
-func (r *versionProductRepo) Update(p *models.Product, _ []string) (*models.Product, error) {
+func (r *versionProductRepo) Update(_ context.Context, p *models.Product, _ []string) (*models.Product, error) {
 	r.called, r.version = true, p.Version
 	return nil, repository.ErrConflict
 }
@@ -30,7 +31,7 @@ type versionUserRepo struct {
 	version int64
 }
 
-func (r *versionUserRepo) Update(u *models.User, _ []string) (*models.User, error) {
+func (r *versionUserRepo) Update(_ context.Context, u *models.User, _ []string) (*models.User, error) {
 	r.called, r.version = true, u.Version
 	return nil, repository.ErrConflict
 }
@@ -41,7 +42,7 @@ type versionOrderRepo struct {
 	version int64
 }
 
-func (r *versionOrderRepo) Update(o *models.Order, _ []string, _ ...uint) (*models.Order, error) {
+func (r *versionOrderRepo) Update(_ context.Context, o *models.Order, _ []string, _ ...uint) (*models.Order, error) {
 	r.called, r.version = true, o.Version
 	return nil, repository.ErrConflict
 }

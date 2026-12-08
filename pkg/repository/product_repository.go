@@ -1,23 +1,25 @@
 package repository
 
 import (
+	"context"
+
 	"github.com/tragicpixel/fruitbar/pkg/models"
 )
 
 // Product provides an interface for performing operations on a repository of products.
 type Product interface {
 	// Count returns the count of all the records matching the supplied seek options.
-	Count(seek *PageSeekOptions) (count int64, err error)
+	Count(ctx context.Context, seek *PageSeekOptions) (count int64, err error)
 	// Fetch returns the products in the repository matching the supplied seek options.
-	Fetch(pageSeekOptions *PageSeekOptions) ([]*models.Product, error)
+	Fetch(ctx context.Context, pageSeekOptions *PageSeekOptions) ([]*models.Product, error)
 	// Exists determines if a product with the supplied id exists.
-	Exists(id uint) (bool, error)
+	Exists(ctx context.Context, id uint) (bool, error)
 	// GetByID returns the product with the supplied id, if it exists.
-	GetByID(id uint) (*models.Product, error)
+	GetByID(ctx context.Context, id uint) (*models.Product, error)
 	// Create creates a new product and returns the ID of the newly created product.
-	Create(p *models.Product) (uint, error)
+	Create(ctx context.Context, p *models.Product) (uint, error)
 	// Update updates an existing product in the repository and returns the updated product.
-	Update(p *models.Product, fields []string) (*models.Product, error)
+	Update(ctx context.Context, p *models.Product, fields []string) (*models.Product, error)
 	// Delete removes a product with the supplied id from the repository.
-	Delete(id uint) error
+	Delete(ctx context.Context, id uint) error
 }

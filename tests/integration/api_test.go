@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -107,7 +108,7 @@ func TestAPICRUDLifecycleAndPermissions(t *testing.T) {
 		if err := repo.HashPassword(&accounts[i], testPassword); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := repo.Create(&accounts[i]); err != nil {
+		if _, err := repo.Create(context.Background(), &accounts[i]); err != nil {
 			t.Fatal(err)
 		}
 	}

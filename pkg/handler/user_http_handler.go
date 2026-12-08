@@ -61,7 +61,10 @@ func (h *User) requireAdmin(w http.ResponseWriter, r *http.Request) *models.JwtC
 	return claims
 }
 
-func writeUserRepoError(w http.ResponseWriter, err error) {
+func writeUserRepoError(w http.ResponseWriter, r *http.Request, err error) {
+	if writeContextError(w, r, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, repository.ErrConflict):
 		json.WriteEditConflict(w)
@@ -92,27 +95,33 @@ func (h *User) CreateUser(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	existing, err := h.repo.GetByUsername(user.Name)
+	existing, err := h.repo.GetByUsername(r.Context(), user.Name)
+	if writeContextError(w, r, err) {
+		return
+	}
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		writeUserRepoError(w, err)
+		writeUserRepoError(w, r, err)
 		return
 	}
 	if existing != nil {
-		writeUserRepoError(w, userrepo.ErrUsernameExists)
+		writeUserRepoError(w, r, userrepo.ErrUsernameExists)
 		return
 	}
 	if err := h.repo.HashPassword(user, user.Password); err != nil {
-		writeUserRepoError(w, err)
+		writeUserRepoError(w, r, err)
 		return
 	}
-	id, err := h.repo.Create(user)
-	if err != nil {
-		writeUserRepoError(w, err)
+	if writeContextError(w, r, r.Context().Err()) {
 		return
 	}
-	persisted, err := h.repo.GetByID(id)
+	id, err := h.repo.Create(r.Context(), user)
 	if err != nil {
-		writeUserRepoError(w, err)
+		writeUserRepoError(w, r, err)
+		return
+	}
+	persisted, err := h.repo.GetByID(r.Context(), id)
+	if err != nil {
+		writeUserRepoError(w, r, err)
 		return
 	}
 	json.WriteResponse(w, http.StatusCreated, json.Response{Data: []*models.User{persisted}})
@@ -128,9 +137,9 @@ func (h *User) GetUsers(w http.ResponseWriter, r *http.Request) {
 			json.WriteErrorResponse(w, http.StatusBadRequest, "id must be a positive integer")
 			return
 		}
-		user, err := h.repo.GetByID(id)
+		user, err := h.repo.GetByID(r.Context(), id)
 		if err != nil {
-			writeUserRepoError(w, err)
+			writeUserRepoError(w, r, err)
 			return
 		}
 		json.WriteResponse(w, http.StatusOK, json.Response{Data: []*models.User{user}})
@@ -141,14 +150,14 @@ func (h *User) GetUsers(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	users, err := h.repo.Fetch(seek)
+	users, err := h.repo.Fetch(r.Context(), seek)
 	if err != nil {
-		writeUserRepoError(w, err)
+		writeUserRepoError(w, r, err)
 		return
 	}
-	count, err := h.repo.Count(seek)
+	count, err := h.repo.Count(r.Context(), seek)
 	if err != nil {
-		writeUserRepoError(w, err)
+		writeUserRepoError(w, r, err)
 		return
 	}
 	if users == nil {
@@ -187,25 +196,31 @@ func (h *User) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if utils.IsStringInSlice("name", fields) {
-		existing, err := h.repo.GetByUsername(user.Name)
+		existing, err := h.repo.GetByUsername(r.Context(), user.Name)
+		if writeContextError(w, r, err) {
+			return
+		}
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			writeUserRepoError(w, err)
+			writeUserRepoError(w, r, err)
 			return
 		}
 		if existing != nil && existing.ID != user.ID {
-			writeUserRepoError(w, userrepo.ErrUsernameExists)
+			writeUserRepoError(w, r, userrepo.ErrUsernameExists)
 			return
 		}
 	}
 	if utils.IsStringInSlice("password", fields) && user.Password != "" {
 		if err := h.repo.HashPassword(user, user.Password); err != nil {
-			writeUserRepoError(w, err)
+			writeUserRepoError(w, r, err)
 			return
 		}
 	}
-	updated, err := h.repo.Update(user, fields)
+	if writeContextError(w, r, r.Context().Err()) {
+		return
+	}
+	updated, err := h.repo.Update(r.Context(), user, fields)
 	if err != nil {
-		writeUserRepoError(w, err)
+		writeUserRepoError(w, r, err)
 		return
 	}
 	json.WriteResponse(w, http.StatusOK, json.Response{Data: []*models.User{updated}})
@@ -225,8 +240,8 @@ func (h *User) DeleteUser(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, http.StatusForbidden, "You cannot delete your own account")
 		return
 	}
-	if err := h.repo.Delete(id); err != nil {
-		writeUserRepoError(w, err)
+	if err := h.repo.Delete(r.Context(), id); err != nil {
+		writeUserRepoError(w, r, err)
 		return
 	}
 	json.WriteResponse(w, http.StatusOK, json.Response{})
@@ -252,16 +267,23 @@ func (h *User) Login(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, response.Error.Code, response.Error.Message)
 		return
 	}
-	user, err := h.repo.GetByUsername(strings.TrimSpace(input.Name))
+	user, err := h.repo.GetByUsername(r.Context(), strings.TrimSpace(input.Name))
+	if writeContextError(w, r, err) {
+		return
+	}
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			json.WriteErrorResponse(w, http.StatusUnauthorized, "Invalid user credentials")
 			return
 		}
-		writeUserRepoError(w, err)
+		writeUserRepoError(w, r, err)
 		return
 	}
-	if err := h.repo.CheckPassword(user, input.Password); err != nil {
+	err = h.repo.CheckPassword(user, input.Password)
+	if writeContextError(w, r, err) {
+		return
+	}
+	if err != nil {
 		json.WriteErrorResponse(w, http.StatusUnauthorized, "Invalid user credentials")
 		return
 	}
@@ -290,13 +312,16 @@ func (h *User) IsAuthorized(next http.HandlerFunc) http.HandlerFunc {
 			json.WriteErrorResponse(w, http.StatusUnauthorized, "Authentication required")
 			return
 		}
-		user, err := h.repo.GetByID(claims.UserID)
+		user, err := h.repo.GetByID(r.Context(), claims.UserID)
+		if writeContextError(w, r, err) {
+			return
+		}
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				json.WriteErrorResponse(w, http.StatusUnauthorized, "Account is no longer available")
 				return
 			}
-			writeUserRepoError(w, err)
+			writeUserRepoError(w, r, err)
 			return
 		}
 		if user.Role != claims.UserRole {

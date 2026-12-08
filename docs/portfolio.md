@@ -54,7 +54,7 @@ The [OpenAPI contract](openapi.yaml) describes the routes and payloads. The code
 - JWTs require a runtime secret and expire after 24 hours by default. The server validates their algorithm, issuer, and claims; deleted accounts or changed roles invalidate existing tokens. The browser clears its token on logout or an unauthorized response. Blank passwords on account updates preserve the existing hash.
 - Updates reject unsupported fields, preserve intentional zero values, and return the stored record. Every PUT includes the last-read `version`; stale versions return HTTP 409 with `error.kind: "edit_conflict"`. Successful updates increment the version in the same transaction.
 - Lists use allowlisted sorting with a stable ID tie-break. The UI uses offset pagination and filtered totals from `Content-Range`; ID cursors remain available for API clients and catalog loading.
-- Go services use structured logs, HTTP connection timeouts, graceful shutdown, and database readiness endpoints. Normal repository calls do not yet propagate request cancellation to database queries.
+- Go services use structured logs, HTTP connection timeouts, graceful shutdown, and database readiness endpoints. Request contexts reach every database repository call: requests share an eight-second budget, and each repository operation has a three-second cap covering its whole transaction. Earlier deadlines and client cancellation take precedence.
 - Container images separate build tools from runtime. Compose exposes the demo only on localhost. User management is admin-only, and an admin cannot delete their own account.
 
 ## Demo sequence

@@ -4,6 +4,14 @@ These notes record local verification at specific stages of development. Counts 
 
 For reproducible commands and prerequisites, see the [development guide](development.md#tests-and-builds). The [CI workflow](../.github/workflows/ci.yml) defines automated verification.
 
+## December 8, 2026: request cancellation and database deadlines
+
+- Go vet and the full Go suite passed with PostgreSQL, race detection, and coverage reporting.
+- PostgreSQL tests verified caller cancellation, earlier caller deadlines, the three-second repository limit, and cancellation during account lookup.
+- A transaction test canceled an order update after changing the parent and deleting its original items; the saved order and items remained unchanged, row locks were released, and a subsequent update succeeded.
+- Handler and router tests verified context propagation, bounded requests, timeout responses during authentication, and cancellation before writes or token issuance.
+- All three API images built and became healthy in the local Docker demo. All 49 HTTP smoke checks passed, and their disposable records were removed.
+
 ## December 8, 2026: account selection and unsaved drafts
 
 - Go vet and the full Go suite passed with PostgreSQL, including account lookup permissions, minimal response fields, search, pagination, and token revocation.

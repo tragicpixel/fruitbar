@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -27,7 +28,7 @@ type userHandlerRepo struct {
 	deleteErr error
 }
 
-func (r *userHandlerRepo) GetByUsername(name string) (*models.User, error) {
+func (r *userHandlerRepo) GetByUsername(_ context.Context, name string) (*models.User, error) {
 	if r.duplicate != nil && r.duplicate.Name == name {
 		return r.duplicate, nil
 	}
@@ -36,13 +37,13 @@ func (r *userHandlerRepo) GetByUsername(name string) (*models.User, error) {
 	}
 	return nil, gorm.ErrRecordNotFound
 }
-func (r *userHandlerRepo) GetByID(id uint) (*models.User, error) {
+func (r *userHandlerRepo) GetByID(_ context.Context, id uint) (*models.User, error) {
 	if id != r.stored.ID {
 		return nil, gorm.ErrRecordNotFound
 	}
 	return &r.stored, nil
 }
-func (r *userHandlerRepo) Update(user *models.User, fields []string) (*models.User, error) {
+func (r *userHandlerRepo) Update(_ context.Context, user *models.User, fields []string) (*models.User, error) {
 	copy := *user
 	r.updated = &copy
 	persisted := r.stored
@@ -66,8 +67,11 @@ func (r *userHandlerRepo) HashPassword(user *models.User, password string) error
 	user.Password = "hash:" + password
 	return nil
 }
-func (r *userHandlerRepo) Delete(id uint) error { r.deleted = true; return r.deleteErr }
-func (r *userHandlerRepo) Create(user *models.User) (uint, error) {
+func (r *userHandlerRepo) Delete(_ context.Context, id uint) error {
+	r.deleted = true
+	return r.deleteErr
+}
+func (r *userHandlerRepo) Create(_ context.Context, user *models.User) (uint, error) {
 	r.stored = *user
 	r.stored.ID = 10
 	r.stored.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -186,7 +190,7 @@ func TestAuthorizationRejectsDeletedAndRoleChangedAccounts(t *testing.T) {
 
 func TestRepositoryFailureDoesNotLeakCredentials(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	writeUserRepoError(recorder, errors.New("query contained password hash secret"))
+	writeUserRepoError(recorder, httptest.NewRequest(http.MethodGet, "/users", nil), errors.New("query contained password hash secret"))
 	if recorder.Code != 500 || strings.Contains(recorder.Body.String(), "secret") {
 		t.Fatal("database detail leaked")
 	}

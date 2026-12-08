@@ -25,6 +25,16 @@ The Compose database is available to host processes at `127.0.0.1:5433`. For a l
 
 Vite proxies `/api/orders`, `/api/users`, and `/api/products` to Go services on ports 8000, 8001, and 8002. Production nginx provides the same browser URLs. See [.env.example](../.env.example), [Compose](../docker-compose.yml), and the [UI README](../fruitbar-ui/README.md).
 
+## Request and database deadlines
+
+Each service router gives requests an eight-second context budget before authorization. Handlers pass that context through account checks, login lookups, lists, reads, and writes. Each database repository operation derives a context capped at three seconds; an earlier caller deadline or cancellation wins. Transactional writes share that single operation budget across all statements and commit.
+
+The budgets are defined in [service/server.go](../pkg/service/server.go) and [repository/context.go](../pkg/repository/context.go). Health checks retain their two-second database ping timeout. Startup connection handling and the migration command have separate lifecycle limits.
+
+These are cooperative context deadlines for database work, alongside the HTTP server's connection timeouts. They do not interrupt password hashing or replace request-body socket limits. Canceled callers stop waiting queries and in-progress transactions; repository methods use GORM's `WithContext` without changing the shared connection pool.
+
+A database deadline returns HTTP 504 with `error.kind: "timeout"`, including during authentication. It does not invalidate the session. Disconnected/canceled callers receive no attempted error body. The client keeps its draft and does not automatically retry writes. Refresh before retrying: a write might have committed before a later response read timed out, so a timeout alone does not prove that nothing was saved.
+
 ## Schema migrations
 
 Versioned SQL lives in [database/migrations](../database/migrations). `0001_initial.sql` creates and seeds an empty database. `0002_record_versions.sql` adds a version column to existing users, products, and orders, starting every record at 1 while preserving its other values and references.

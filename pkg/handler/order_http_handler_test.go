@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,8 +30,10 @@ type orderTestRepo struct {
 	scope   []uint
 }
 
-func (r *orderTestRepo) GetByID(_ uint) (*models.Order, error) { return r.saved, nil }
-func (r *orderTestRepo) Update(o *models.Order, _ []string, ownerID ...uint) (*models.Order, error) {
+func (r *orderTestRepo) GetByID(_ context.Context, _ uint) (*models.Order, error) {
+	return r.saved, nil
+}
+func (r *orderTestRepo) Update(_ context.Context, o *models.Order, _ []string, ownerID ...uint) (*models.Order, error) {
 	r.wrote = true
 	r.taxRate = o.TaxRate
 	r.scope = ownerID
@@ -80,7 +83,7 @@ func TestOrderUpdatePassesServerTaxAndOwnerScope(t *testing.T) {
 
 type productInUseRepo struct{ repository.Product }
 
-func (*productInUseRepo) Delete(uint) error { return productrepo.ErrInUse }
+func (*productInUseRepo) Delete(context.Context, uint) error { return productrepo.ErrInUse }
 func TestProductInUseReturnsConflict(t *testing.T) {
 	t.Setenv("FRUITBAR_JWT_SECRET", strings.Repeat("s", 32))
 	h := &Product{repo: &productInUseRepo{}, jwtRepo: &orderTestJWT{claims: models.JwtClaim{UserID: 1, UserRole: "admin"}}}

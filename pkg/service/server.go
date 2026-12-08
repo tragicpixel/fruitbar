@@ -28,7 +28,25 @@ func StartupConfig() (*pgdriver.PostgresConnectionConfig, error) {
 	return pgdriver.NewPostgresConnectionConfigFromEnv()
 }
 
-// Serve applies request deadlines and drains in-flight requests during shutdown.
+// requestTimeout leaves time to return an error before the browser's ten-second timeout.
+const requestTimeout = 8 * time.Second
+
+// requestDeadline wraps route handlers before authorization so their database
+// calls share one budget instead of restarting it at each repository boundary.
+func requestDeadline(next http.Handler) http.Handler {
+	return withRequestDeadline(next, requestTimeout)
+}
+
+func withRequestDeadline(next http.Handler, timeout time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// Serve sets HTTP connection timeouts and drains in-flight requests during shutdown.
+// Each service router supplies the request context deadline before authorization.
 func Serve(port int, handler http.Handler) error {
 	server := &http.Server{Addr: fmt.Sprintf(":%d", port), Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

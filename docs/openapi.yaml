@@ -42,6 +42,13 @@ info:
     and name are exposed, lists sort by name with an ID tie-break and allow q,
     limit (maximum/default 50), and offset. Its id lookup cannot be combined with
     list parameters. Customers can look up only their own account.
+
+    Request contexts have an eight-second budget; each database repository operation
+    has a three-second cap, including its entire transaction. Earlier deadlines and
+    client cancellation take precedence. Database deadline failures return 504 with
+    error.kind=timeout, including during authentication; they do not revoke the session.
+    A canceled/disconnected request gets no attempted error body. Check saved state
+    before retrying a write: a timeout may occur after commit, during a response read.
 servers:
   - url: /api
 security:
@@ -81,6 +88,7 @@ paths:
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
   /users/accounts:
     get:
       tags: [Users]
@@ -112,6 +120,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
   /users:
     get:
       tags: [Users]
@@ -135,6 +144,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
     post:
       tags: [Users]
       operationId: createUser
@@ -157,6 +167,7 @@ paths:
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
     put:
       tags: [Users]
       operationId: updateUser
@@ -187,6 +198,7 @@ paths:
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
     delete:
       tags: [Users]
       operationId: deleteUser
@@ -202,6 +214,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
   /products:
     get:
       tags: [Products]
@@ -223,6 +236,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
     post:
       tags: [Products]
       operationId: createProduct
@@ -244,6 +258,7 @@ paths:
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
     put:
       tags: [Products]
       operationId: updateProduct
@@ -274,6 +289,7 @@ paths:
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
     delete:
       tags: [Products]
       operationId: deleteProduct
@@ -289,6 +305,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
   /orders:
     get:
       tags: [Orders]
@@ -311,6 +328,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
     post:
       tags: [Orders]
       operationId: createOrder
@@ -333,6 +351,7 @@ paths:
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
     put:
       tags: [Orders]
       operationId: updateOrder
@@ -370,6 +389,7 @@ paths:
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
     delete:
       tags: [Orders]
       operationId: deleteOrder
@@ -384,6 +404,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '504': {$ref: '#/components/responses/Timeout'}
   /users/health:
     get:
       tags: [Metadata]
@@ -565,7 +586,7 @@ components:
       properties:
         code: {type: integer}
         message: {type: string}
-        kind: {type: string, description: Present as edit_conflict for stale versions; other errors omit this field.}
+        kind: {type: string, description: Present as edit_conflict for stale versions or timeout for deadline failures; other errors omit this field.}
         errors:
           type: [array, 'null']
           items:
@@ -799,6 +820,19 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    Timeout:
+      description: A request or database deadline expired. Check saved state before retrying writes; a timeout does not prove that a write was rolled back. Authentication timeouts do not invalidate the session.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+          example:
+            data: null
+            id: ''
+            token: ''
+            error:
+              code: 504
+              kind: timeout
+              message: The request timed out. Refresh to check whether your changes were saved before trying again.
     Healthy:
       description: Database readiness passed. Health responses do not use the CRUD envelope.
       content:

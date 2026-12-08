@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -29,7 +30,7 @@ func TestAccountLookupPermissionsProjectionAndPagination(t *testing.T) {
 	}
 	for i := range accounts {
 		accounts[i].Password = accounts[0].Password
-		if _, err := repo.Create(&accounts[i]); err != nil {
+		if _, err := repo.Create(context.Background(), &accounts[i]); err != nil {
 			t.Fatal(err)
 		}
 	}

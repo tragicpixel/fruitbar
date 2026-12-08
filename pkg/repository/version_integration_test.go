@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"testing"
@@ -23,15 +24,15 @@ func TestStaleEditsPreserveProductsUsersAndOrderItems(t *testing.T) {
 	if err := users.HashPassword(u, "OriginalPass1!"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := users.Create(u); err != nil {
+	if _, err := users.Create(context.Background(), u); err != nil {
 		t.Fatal(err)
 	}
 	p := &models.Product{Name: "Apple", Price: 1.25, NumInStock: 10, Version: 88}
-	if _, err := products.Create(p); err != nil {
+	if _, err := products.Create(context.Background(), p); err != nil {
 		t.Fatal(err)
 	}
 	o := &models.Order{OwnerID: u.ID, Version: 99, TaxRate: .05, PaymentInfo: models.PaymentInfo{Cash: true}, Items: []*models.Item{{ProductID: p.ID, Quantity: 2}}}
-	if _, _, err := orders.Create(o); err != nil {
+	if _, _, err := orders.Create(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
 	if u.Version != 1 || p.Version != 1 || o.Version != 1 {
@@ -40,15 +41,15 @@ func TestStaleEditsPreserveProductsUsersAndOrderItems(t *testing.T) {
 
 	staleProduct := *p
 	p.Price, p.NumInStock = 2.25, 0
-	winnerProduct, err := products.Update(p, nil)
+	winnerProduct, err := products.Update(context.Background(), p, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	staleProduct.Price = 9
-	if _, err := products.Update(&staleProduct, nil); !errors.Is(err, repository.ErrConflict) {
+	if _, err := products.Update(context.Background(), &staleProduct, nil); !errors.Is(err, repository.ErrConflict) {
 		t.Fatalf("stale product update: %v", err)
 	}
-	savedProduct, err := products.GetByID(p.ID)
+	savedProduct, err := products.GetByID(context.Background(), p.ID)
 	if err != nil || savedProduct.Version != 2 || savedProduct.Price != 2.25 || savedProduct.NumInStock != 0 || !savedProduct.UpdatedAt.Equal(winnerProduct.UpdatedAt) {
 		t.Fatalf("stale product changed persisted state: %v", err)
 	}
@@ -58,7 +59,7 @@ func TestStaleEditsPreserveProductsUsersAndOrderItems(t *testing.T) {
 	if err := users.HashPassword(u, "WinningPass2!"); err != nil {
 		t.Fatal(err)
 	}
-	winnerUser, err := users.Update(u, nil)
+	winnerUser, err := users.Update(context.Background(), u, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,10 +67,10 @@ func TestStaleEditsPreserveProductsUsersAndOrderItems(t *testing.T) {
 	if err := users.HashPassword(&staleUser, "RejectedPass3!"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := users.Update(&staleUser, nil); !errors.Is(err, repository.ErrConflict) {
+	if _, err := users.Update(context.Background(), &staleUser, nil); !errors.Is(err, repository.ErrConflict) {
 		t.Fatalf("stale user update: %v", err)
 	}
-	savedUser, err := users.GetByID(u.ID)
+	savedUser, err := users.GetByID(context.Background(), u.ID)
 	if err != nil || savedUser.Version != 2 || savedUser.Name != "updated-owner" || savedUser.Role != "customer" || savedUser.Password != winnerUser.Password || !savedUser.UpdatedAt.Equal(winnerUser.UpdatedAt) {
 		t.Fatalf("stale user changed persisted state: %v", err)
 	}
@@ -81,14 +82,14 @@ func TestStaleEditsPreserveProductsUsersAndOrderItems(t *testing.T) {
 	staleOrder.Items = []*models.Item{{ProductID: p.ID, Quantity: 9}}
 	o.Items = []*models.Item{{ProductID: p.ID, Quantity: 3}}
 	o.PaymentInfo.Cash = false
-	winnerOrder, err := orders.Update(o, nil, u.ID)
+	winnerOrder, err := orders.Update(context.Background(), o, nil, u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := orders.Update(&staleOrder, nil, u.ID); !errors.Is(err, repository.ErrConflict) {
+	if _, err := orders.Update(context.Background(), &staleOrder, nil, u.ID); !errors.Is(err, repository.ErrConflict) {
 		t.Fatalf("stale order update: %v", err)
 	}
-	savedOrder, err := orders.GetByID(o.ID)
+	savedOrder, err := orders.GetByID(context.Background(), o.ID)
 	if err != nil || savedOrder.Version != 2 || savedOrder.Total != 3.94 || savedOrder.PaymentInfo.Cash || len(savedOrder.Items) != 1 || savedOrder.Items[0].Quantity != 3 || savedOrder.Items[0].ID != winnerOrder.Items[0].ID || !savedOrder.UpdatedAt.Equal(winnerOrder.UpdatedAt) {
 		t.Fatalf("stale order changed parent or replaced items: %v", err)
 	}
@@ -121,14 +122,22 @@ func TestConcurrentProductEditorsCannotBothSaveTheSameVersion(t *testing.T) {
 	}
 	firstRepo, secondRepo := productrepo.NewPostgresProductRepo(db), productrepo.NewPostgresProductRepo(second)
 	p := &models.Product{Name: "Concurrent", Price: 1}
-	if _, err := firstRepo.Create(p); err != nil {
+	if _, err := firstRepo.Create(context.Background(), p); err != nil {
 		t.Fatal(err)
 	}
 	first, other := *p, *p
 	first.Price, other.Price = 2, 3
 	start, results := make(chan struct{}), make(chan error, 2)
-	go func() { <-start; _, err := firstRepo.Update(&first, []string{"price"}); results <- err }()
-	go func() { <-start; _, err := secondRepo.Update(&other, []string{"price"}); results <- err }()
+	go func() {
+		<-start
+		_, err := firstRepo.Update(context.Background(), &first, []string{"price"})
+		results <- err
+	}()
+	go func() {
+		<-start
+		_, err := secondRepo.Update(context.Background(), &other, []string{"price"})
+		results <- err
+	}()
 	close(start)
 	successes, conflicts := 0, 0
 	for range 2 {
@@ -141,7 +150,7 @@ func TestConcurrentProductEditorsCannotBothSaveTheSameVersion(t *testing.T) {
 			t.Fatalf("unexpected concurrent update error: %v", err)
 		}
 	}
-	stored, err := firstRepo.GetByID(p.ID)
+	stored, err := firstRepo.GetByID(context.Background(), p.ID)
 	if err != nil || successes != 1 || conflicts != 1 || stored.Version != 2 || (stored.Price != 2 && stored.Price != 3) {
 		t.Fatalf("same-version writers both saved: successes=%d conflicts=%d err=%v", successes, conflicts, err)
 	}
@@ -151,12 +160,12 @@ func TestVersionBoundariesRejectInvalidAndExhaustedWrites(t *testing.T) {
 	db := testdb.Open(t)
 	repo := productrepo.NewPostgresProductRepo(db)
 	p := &models.Product{Name: "Boundary", Price: 1}
-	if _, err := repo.Create(p); err != nil {
+	if _, err := repo.Create(context.Background(), p); err != nil {
 		t.Fatal(err)
 	}
 	for _, version := range []int64{0, -1, models.MaxVersion + 1} {
 		p.Version = version
-		if _, err := repo.Update(p, []string{"price"}); err == nil {
+		if _, err := repo.Update(context.Background(), p, []string{"price"}); err == nil {
 			t.Fatalf("accepted version %d", version)
 		}
 	}
@@ -164,10 +173,10 @@ func TestVersionBoundariesRejectInvalidAndExhaustedWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Version = models.MaxVersion
-	if _, err := repo.Update(p, []string{"price"}); !errors.Is(err, repository.ErrConflict) {
+	if _, err := repo.Update(context.Background(), p, []string{"price"}); !errors.Is(err, repository.ErrConflict) {
 		t.Fatalf("exhausted counter was incremented: %v", err)
 	}
-	stored, err := repo.GetByID(p.ID)
+	stored, err := repo.GetByID(context.Background(), p.ID)
 	if err != nil || stored.Version != models.MaxVersion {
 		t.Fatalf("counter overflowed: %v", err)
 	}

@@ -84,7 +84,10 @@ func (h *Order) client(w http.ResponseWriter, r *http.Request) *models.JwtClaim 
 	}
 	return client
 }
-func (h *Order) writeError(w http.ResponseWriter, err error) {
+func (h *Order) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	if writeContextError(w, r, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, repository.ErrConflict):
 		json.WriteEditConflict(w)
@@ -125,8 +128,8 @@ func (h *Order) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, http.StatusForbidden, forbiddenCreateOrderErrMsg)
 		return
 	}
-	if _, _, err := h.repo.Create(&order); err != nil {
-		h.writeError(w, err)
+	if _, _, err := h.repo.Create(r.Context(), &order); err != nil {
+		h.writeError(w, r, err)
 		return
 	}
 	json.WriteResponse(w, http.StatusCreated, json.Response{Data: []*models.Order{&order}})
@@ -142,9 +145,9 @@ func (h *Order) GetOrders(w http.ResponseWriter, r *http.Request) {
 			json.WriteErrorResponse(w, http.StatusBadRequest, "id must be greater than zero")
 			return
 		}
-		order, err := h.repo.GetByID(id)
+		order, err := h.repo.GetByID(r.Context(), id)
 		if err != nil {
-			h.writeError(w, err)
+			h.writeError(w, r, err)
 			return
 		}
 		if client.UserRole == roles.Customer && order.OwnerID != client.UserID {
@@ -166,14 +169,14 @@ func (h *Order) GetOrders(w http.ResponseWriter, r *http.Request) {
 		}
 		seek.OwnerID = &client.UserID
 	}
-	orders, err := h.repo.Fetch(seek)
+	orders, err := h.repo.Fetch(r.Context(), seek)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
-	count, err := h.repo.Count(seek)
+	count, err := h.repo.Count(r.Context(), seek)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	start, end := uint(0), uint(0)
@@ -203,9 +206,9 @@ func (h *Order) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	stored, err := h.repo.GetByID(input.ID)
+	stored, err := h.repo.GetByID(r.Context(), input.ID)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	if client.UserRole == roles.Customer && stored.OwnerID != client.UserID {
@@ -227,9 +230,9 @@ func (h *Order) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 	if client.UserRole == roles.Customer {
 		ownerScope = append(ownerScope, client.UserID)
 	}
-	updated, err := h.repo.Update(&order, fields, ownerScope...)
+	updated, err := h.repo.Update(r.Context(), &order, fields, ownerScope...)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	json.WriteResponse(w, http.StatusOK, json.Response{Data: []*models.Order{updated}})
@@ -248,8 +251,8 @@ func (h *Order) DeleteOrder(w http.ResponseWriter, r *http.Request) {
 	if client.UserRole == roles.Customer {
 		ownerScope = append(ownerScope, client.UserID)
 	}
-	if err := h.repo.Delete(id, ownerScope...); err != nil {
-		h.writeError(w, err)
+	if err := h.repo.Delete(r.Context(), id, ownerScope...); err != nil {
+		h.writeError(w, r, err)
 		return
 	}
 	json.WriteResponse(w, http.StatusOK, json.Response{})

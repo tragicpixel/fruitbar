@@ -1,6 +1,7 @@
 package order
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -18,8 +19,11 @@ type PostgresOrderRepo struct{ DB *gorm.DB }
 
 func NewPostgresOrderRepo(db *gorm.DB) repository.Order { return &PostgresOrderRepo{DB: db} }
 
-func (r *PostgresOrderRepo) Count(seek *repository.PageSeekOptions) (int64, error) {
-	db, err := repository.ApplyListFilters(r.DB.Model(&models.Order{}), seek, repository.ListOrders)
+func (r *PostgresOrderRepo) Count(ctx context.Context, seek *repository.PageSeekOptions) (_ int64, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	db, err := repository.ApplyListFilters(r.DB.WithContext(ctx).Model(&models.Order{}), seek, repository.ListOrders)
 	if err != nil {
 		return 0, err
 	}
@@ -27,8 +31,11 @@ func (r *PostgresOrderRepo) Count(seek *repository.PageSeekOptions) (int64, erro
 	err = db.Count(&n).Error
 	return n, err
 }
-func (r *PostgresOrderRepo) Fetch(seek *repository.PageSeekOptions) ([]*models.Order, error) {
-	db, err := repository.ApplyListFilters(r.DB, seek, repository.ListOrders)
+func (r *PostgresOrderRepo) Fetch(ctx context.Context, seek *repository.PageSeekOptions) (_ []*models.Order, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	db, err := repository.ApplyListFilters(r.DB.WithContext(ctx), seek, repository.ListOrders)
 	if err != nil {
 		return nil, err
 	}
@@ -43,14 +50,20 @@ func (r *PostgresOrderRepo) Fetch(seek *repository.PageSeekOptions) ([]*models.O
 	}
 	return orders, err
 }
-func (r *PostgresOrderRepo) Exists(id uint) (bool, error) {
+func (r *PostgresOrderRepo) Exists(ctx context.Context, id uint) (_ bool, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	var n int64
-	err := r.DB.Model(&models.Order{}).Where("id = ?", id).Count(&n).Error
+	err = r.DB.WithContext(ctx).Model(&models.Order{}).Where("id = ?", id).Count(&n).Error
 	return n > 0, err
 }
-func (r *PostgresOrderRepo) GetByID(id uint) (*models.Order, error) {
+func (r *PostgresOrderRepo) GetByID(ctx context.Context, id uint) (_ *models.Order, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	var o models.Order
-	err := r.DB.Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).First(&o, id).Error
+	err = r.DB.WithContext(ctx).Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }).First(&o, id).Error
 	if err != nil {
 		return nil, err
 	}
@@ -99,8 +112,11 @@ func prepare(tx *gorm.DB, o *models.Order, oldItems []*models.Item) error {
 	}
 	return nil
 }
-func (r *PostgresOrderRepo) Create(o *models.Order) (uint, []uint, error) {
-	err := r.DB.Transaction(func(tx *gorm.DB) error {
+func (r *PostgresOrderRepo) Create(ctx context.Context, o *models.Order) (_ uint, _ []uint, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	err = r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		o.Model = gorm.Model{}
 		o.Version = 1
 		if err := prepare(tx, o, nil); err != nil {
@@ -117,12 +133,15 @@ func (r *PostgresOrderRepo) Create(o *models.Order) (uint, []uint, error) {
 	}
 	return o.ID, ids, nil
 }
-func (r *PostgresOrderRepo) Update(o *models.Order, fields []string, ownerID ...uint) (*models.Order, error) {
+func (r *PostgresOrderRepo) Update(ctx context.Context, o *models.Order, fields []string, ownerID ...uint) (_ *models.Order, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	if err := models.ValidateVersion(o.Version); err != nil {
 		return nil, err
 	}
 	var updated models.Order
-	err := r.DB.Transaction(func(tx *gorm.DB) error {
+	err = r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Preload("Items").First(&updated, o.ID).Error; err != nil {
 			return err
 		}
@@ -179,8 +198,11 @@ func (r *PostgresOrderRepo) Update(o *models.Order, fields []string, ownerID ...
 	}
 	return &updated, nil
 }
-func (r *PostgresOrderRepo) Delete(id uint, ownerID ...uint) error {
-	return r.DB.Transaction(func(tx *gorm.DB) error {
+func (r *PostgresOrderRepo) Delete(ctx context.Context, id uint, ownerID ...uint) (err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var o models.Order
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&o, id).Error; err != nil {
 			return err

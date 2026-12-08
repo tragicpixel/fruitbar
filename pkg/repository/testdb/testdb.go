@@ -2,11 +2,14 @@
 package testdb
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/tragicpixel/fruitbar/pkg/models"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -16,36 +19,67 @@ import (
 // Open creates a unique schema and removes only that schema at test completion.
 func Open(t *testing.T) *gorm.DB {
 	t.Helper()
+	admin := openConnection(t, "")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	schema := fmt.Sprintf("fruitbar_test_%d", time.Now().UnixNano())
+	if err := admin.WithContext(ctx).Exec("CREATE SCHEMA " + schema).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := admin.WithContext(cleanup).Exec("DROP SCHEMA " + schema + " CASCADE").Error; err != nil {
+			t.Error(err)
+		}
+	})
+	db := openConnection(t, schema)
+	if err := db.WithContext(ctx).AutoMigrate(&models.User{}, &models.Product{}, &models.Order{}, &models.Item{}); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// Connect opens another pool in an existing test schema for competing transactions.
+func Connect(t *testing.T, existing *gorm.DB) *gorm.DB {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var schema string
+	if err := existing.WithContext(ctx).Raw("SELECT current_schema()").Scan(&schema).Error; err != nil {
+		t.Fatal(err)
+	}
+	if schema == "" {
+		t.Fatal("test database has no current schema")
+	}
+	return openConnection(t, schema)
+}
+
+func openConnection(t *testing.T, schema string) *gorm.DB {
+	t.Helper()
 	dsn := os.Getenv("FRUITBAR_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("set FRUITBAR_TEST_DATABASE_URL to run PostgreSQL integration tests")
 	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	config, err := pgx.ParseConfig(dsn)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("invalid test database connection configuration")
 	}
-	pool, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
+	if config.ConnectTimeout == 0 || config.ConnectTimeout > 5*time.Second {
+		config.ConnectTimeout = 5 * time.Second
 	}
+	if schema != "" {
+		// Cancellation can discard a driver connection. Every replacement must
+		// enter the same isolated schema, rather than falling back to public.
+		config.RuntimeParams["search_path"] = schema
+	}
+	pool := stdlib.OpenDB(*config)
 	pool.SetMaxOpenConns(1)
 	pool.SetMaxIdleConns(1)
-	schema := fmt.Sprintf("fruitbar_test_%d", time.Now().UnixNano())
-	if err := db.Exec("CREATE SCHEMA " + schema).Error; err != nil {
-		pool.Close()
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := db.Exec("DROP SCHEMA " + schema + " CASCADE").Error; err != nil {
-			t.Error(err)
-		}
-		pool.Close()
-	})
-	if err := db.Exec("SET search_path TO " + schema).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(&models.User{}, &models.Product{}, &models.Order{}, &models.Item{}); err != nil {
-		t.Fatal(err)
+	t.Cleanup(func() { pool.Close() })
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatal("could not connect to the test database")
 	}
 	return db
 }

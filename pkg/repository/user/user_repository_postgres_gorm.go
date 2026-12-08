@@ -2,6 +2,7 @@
 package user
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -21,12 +22,15 @@ type PostgresUserRepo struct{ DB *gorm.DB }
 
 func NewPostgresUserRepo(db *gorm.DB) repository.User { return &PostgresUserRepo{DB: db} }
 
-func (r *PostgresUserRepo) LookupAccounts(seek *repository.PageSeekOptions, accountID *uint) ([]models.AccountOption, int64, error) {
-	query := r.DB.Model(&models.User{})
+func (r *PostgresUserRepo) LookupAccounts(ctx context.Context, seek *repository.PageSeekOptions, accountID *uint) (_ []models.AccountOption, _ int64, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	query := r.DB.WithContext(ctx).Model(&models.User{})
 	if accountID != nil {
 		query = query.Where("id = ?", *accountID)
 	}
-	query, err := repository.ApplyListFilters(query, seek, repository.ListUsers)
+	query, err = repository.ApplyListFilters(query, seek, repository.ListUsers)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -45,8 +49,11 @@ func (r *PostgresUserRepo) LookupAccounts(seek *repository.PageSeekOptions, acco
 	return accounts, count, nil
 }
 
-func (r *PostgresUserRepo) Count(seek *repository.PageSeekOptions) (int64, error) {
-	query, err := repository.ApplyListFilters(r.DB.Model(&models.User{}), seek, repository.ListUsers)
+func (r *PostgresUserRepo) Count(ctx context.Context, seek *repository.PageSeekOptions) (_ int64, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	query, err := repository.ApplyListFilters(r.DB.WithContext(ctx).Model(&models.User{}), seek, repository.ListUsers)
 	if err != nil {
 		return 0, err
 	}
@@ -55,8 +62,11 @@ func (r *PostgresUserRepo) Count(seek *repository.PageSeekOptions) (int64, error
 	return count, err
 }
 
-func (r *PostgresUserRepo) Fetch(seek *repository.PageSeekOptions) ([]*models.User, error) {
-	query, err := repository.ApplyListFilters(r.DB.Model(&models.User{}), seek, repository.ListUsers)
+func (r *PostgresUserRepo) Fetch(ctx context.Context, seek *repository.PageSeekOptions) (_ []*models.User, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	query, err := repository.ApplyListFilters(r.DB.WithContext(ctx).Model(&models.User{}), seek, repository.ListUsers)
 	if err != nil {
 		return nil, err
 	}
@@ -76,23 +86,32 @@ func (r *PostgresUserRepo) Fetch(seek *repository.PageSeekOptions) ([]*models.Us
 	return users, nil
 }
 
-func (r *PostgresUserRepo) Exists(id uint) (bool, error) {
+func (r *PostgresUserRepo) Exists(ctx context.Context, id uint) (_ bool, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	var count int64
-	err := r.DB.Model(&models.User{}).Where("id = ?", id).Count(&count).Error
+	err = r.DB.WithContext(ctx).Model(&models.User{}).Where("id = ?", id).Count(&count).Error
 	return count > 0, err
 }
 
-func (r *PostgresUserRepo) GetByID(id uint) (*models.User, error) {
+func (r *PostgresUserRepo) GetByID(ctx context.Context, id uint) (_ *models.User, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	var user models.User
-	if err := r.DB.First(&user, id).Error; err != nil {
+	if err := r.DB.WithContext(ctx).First(&user, id).Error; err != nil {
 		return nil, err
 	}
 	return &user, nil
 }
 
-func (r *PostgresUserRepo) GetByUsername(name string) (*models.User, error) {
+func (r *PostgresUserRepo) GetByUsername(ctx context.Context, name string) (_ *models.User, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	var user models.User
-	if err := r.DB.Where("name = ?", name).First(&user).Error; err != nil {
+	if err := r.DB.WithContext(ctx).Where("name = ?", name).First(&user).Error; err != nil {
 		return nil, err
 	}
 	return &user, nil
@@ -111,15 +130,21 @@ func userWriteError(err error) error {
 	return err
 }
 
-func (r *PostgresUserRepo) Create(u *models.User) (uint, error) {
+func (r *PostgresUserRepo) Create(ctx context.Context, u *models.User) (_ uint, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	u.Version = 1
-	if err := r.DB.Create(u).Error; err != nil {
+	if err := r.DB.WithContext(ctx).Create(u).Error; err != nil {
 		return 0, userWriteError(err)
 	}
 	return u.ID, nil
 }
 
-func (r *PostgresUserRepo) Update(u *models.User, fields []string) (*models.User, error) {
+func (r *PostgresUserRepo) Update(ctx context.Context, u *models.User, fields []string) (_ *models.User, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	if u.ID == 0 {
 		return nil, gorm.ErrRecordNotFound
 	}
@@ -146,7 +171,7 @@ func (r *PostgresUserRepo) Update(u *models.User, fields []string) (*models.User
 		}
 	}
 	var updated models.User
-	err := r.DB.Transaction(func(tx *gorm.DB) error {
+	err = r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&updated, u.ID).Error; err != nil {
 			return err
 		}
@@ -167,8 +192,11 @@ func (r *PostgresUserRepo) Update(u *models.User, fields []string) (*models.User
 	return &updated, nil
 }
 
-func (r *PostgresUserRepo) Delete(id uint) error {
-	return r.DB.Transaction(func(tx *gorm.DB) error {
+func (r *PostgresUserRepo) Delete(ctx context.Context, id uint) (err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var user models.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, id).Error; err != nil {
 			return err

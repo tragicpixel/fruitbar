@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,12 +17,12 @@ type orderListRepo struct {
 	fetched, counted *repository.PageSeekOptions
 }
 
-func (r *orderListRepo) Fetch(options *repository.PageSeekOptions) ([]*models.Order, error) {
+func (r *orderListRepo) Fetch(_ context.Context, options *repository.PageSeekOptions) ([]*models.Order, error) {
 	copy := *options
 	r.fetched = &copy
 	return []*models.Order{{Model: gorm.Model{ID: 7}}}, nil
 }
-func (r *orderListRepo) Count(options *repository.PageSeekOptions) (int64, error) {
+func (r *orderListRepo) Count(_ context.Context, options *repository.PageSeekOptions) (int64, error) {
 	copy := *options
 	r.counted = &copy
 	return 4, nil
@@ -82,12 +83,12 @@ type productListRepo struct {
 	fetched, counted *repository.PageSeekOptions
 }
 
-func (r *productListRepo) Fetch(options *repository.PageSeekOptions) ([]*models.Product, error) {
+func (r *productListRepo) Fetch(_ context.Context, options *repository.PageSeekOptions) ([]*models.Product, error) {
 	copy := *options
 	r.fetched = &copy
 	return []*models.Product{}, nil
 }
-func (r *productListRepo) Count(options *repository.PageSeekOptions) (int64, error) {
+func (r *productListRepo) Count(_ context.Context, options *repository.PageSeekOptions) (int64, error) {
 	copy := *options
 	r.counted = &copy
 	return 3, nil
@@ -117,12 +118,12 @@ type userListRepo struct {
 	fetched, counted *repository.PageSeekOptions
 }
 
-func (r *userListRepo) Fetch(options *repository.PageSeekOptions) ([]*models.User, error) {
+func (r *userListRepo) Fetch(_ context.Context, options *repository.PageSeekOptions) ([]*models.User, error) {
 	copy := *options
 	r.fetched = &copy
 	return []*models.User{}, nil
 }
-func (r *userListRepo) Count(options *repository.PageSeekOptions) (int64, error) {
+func (r *userListRepo) Count(_ context.Context, options *repository.PageSeekOptions) (int64, error) {
 	copy := *options
 	r.counted = &copy
 	return 2, nil

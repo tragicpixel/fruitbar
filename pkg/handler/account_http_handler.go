@@ -67,14 +67,14 @@ func (h *User) GetAccounts(w http.ResponseWriter, r *http.Request) {
 		}
 		seek.Sort = "name"
 	}
-	accounts, count, err := h.repo.LookupAccounts(seek, accountID)
+	accounts, count, err := h.repo.LookupAccounts(r.Context(), seek, accountID)
 	if err != nil {
-		writeUserRepoError(w, err)
+		writeUserRepoError(w, r, err)
 		return
 	}
 	if query.Has("id") {
 		if len(accounts) == 0 {
-			writeUserRepoError(w, gorm.ErrRecordNotFound)
+			writeUserRepoError(w, r, gorm.ErrRecordNotFound)
 			return
 		}
 	} else {

@@ -38,7 +38,10 @@ func (h *Product) canWrite(w http.ResponseWriter, r *http.Request) bool {
 	}
 	return true
 }
-func (h *Product) writeError(w http.ResponseWriter, err error) {
+func (h *Product) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	if writeContextError(w, r, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, repository.ErrConflict):
 		json.WriteEditConflict(w)
@@ -68,8 +71,8 @@ func (h *Product) CreateProduct(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if _, err := h.repo.Create(&product); err != nil {
-		h.writeError(w, err)
+	if _, err := h.repo.Create(r.Context(), &product); err != nil {
+		h.writeError(w, r, err)
 		return
 	}
 	json.WriteResponse(w, http.StatusCreated, json.Response{Data: []*models.Product{&product}})
@@ -81,9 +84,9 @@ func (h *Product) GetProducts(w http.ResponseWriter, r *http.Request) {
 			json.WriteErrorResponse(w, http.StatusBadRequest, "id must be greater than zero")
 			return
 		}
-		product, err := h.repo.GetByID(id)
+		product, err := h.repo.GetByID(r.Context(), id)
 		if err != nil {
-			h.writeError(w, err)
+			h.writeError(w, r, err)
 			return
 		}
 		json.WriteResponse(w, http.StatusOK, json.Response{Data: []*models.Product{product}})
@@ -94,14 +97,14 @@ func (h *Product) GetProducts(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	products, err := h.repo.Fetch(seek)
+	products, err := h.repo.Fetch(r.Context(), seek)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
-	count, err := h.repo.Count(seek)
+	count, err := h.repo.Count(r.Context(), seek)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	start, end := uint(0), uint(0)
@@ -142,9 +145,9 @@ func (h *Product) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	updated, err := h.repo.Update(&product, fields)
+	updated, err := h.repo.Update(r.Context(), &product, fields)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	json.WriteResponse(w, http.StatusOK, json.Response{Data: []*models.Product{updated}})
@@ -158,8 +161,8 @@ func (h *Product) DeleteProduct(w http.ResponseWriter, r *http.Request) {
 		json.WriteErrorResponse(w, http.StatusBadRequest, "id must be greater than zero")
 		return
 	}
-	if err := h.repo.Delete(id); err != nil {
-		h.writeError(w, err)
+	if err := h.repo.Delete(r.Context(), id); err != nil {
+		h.writeError(w, r, err)
 		return
 	}
 	json.WriteResponse(w, http.StatusOK, json.Response{})

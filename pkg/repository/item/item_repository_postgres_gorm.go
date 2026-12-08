@@ -1,6 +1,7 @@
 package item
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"github.com/tragicpixel/fruitbar/pkg/models"
@@ -24,8 +25,11 @@ func seekQuery(db *gorm.DB, s *repository.PageSeekOptions) (*gorm.DB, error) {
 		return nil, errors.New("invalid seek direction")
 	}
 }
-func (r *PostgresItemRepo) Count(s *repository.PageSeekOptions) (int64, error) {
-	db, err := seekQuery(r.DB.Model(&models.Item{}), s)
+func (r *PostgresItemRepo) Count(ctx context.Context, s *repository.PageSeekOptions) (_ int64, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	db, err := seekQuery(r.DB.WithContext(ctx).Model(&models.Item{}), s)
 	if err != nil {
 		return 0, err
 	}
@@ -33,8 +37,11 @@ func (r *PostgresItemRepo) Count(s *repository.PageSeekOptions) (int64, error) {
 	err = db.Count(&n).Error
 	return n, err
 }
-func (r *PostgresItemRepo) Fetch(s *repository.PageSeekOptions) ([]*models.Item, error) {
-	db, err := seekQuery(r.DB, s)
+func (r *PostgresItemRepo) Fetch(ctx context.Context, s *repository.PageSeekOptions) (_ []*models.Item, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	db, err := seekQuery(r.DB.WithContext(ctx), s)
 	if err != nil {
 		return nil, err
 	}
@@ -49,35 +56,53 @@ func (r *PostgresItemRepo) Fetch(s *repository.PageSeekOptions) ([]*models.Item,
 	}
 	return items, err
 }
-func (r *PostgresItemRepo) Exists(id uint) (bool, error) {
+func (r *PostgresItemRepo) Exists(ctx context.Context, id uint) (_ bool, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	var n int64
-	err := r.DB.Model(&models.Item{}).Where("id = ?", id).Count(&n).Error
+	err = r.DB.WithContext(ctx).Model(&models.Item{}).Where("id = ?", id).Count(&n).Error
 	return n > 0, err
 }
-func (r *PostgresItemRepo) GetByID(id uint) (*models.Item, error) {
+func (r *PostgresItemRepo) GetByID(ctx context.Context, id uint) (_ *models.Item, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	var item models.Item
-	err := r.DB.First(&item, id).Error
+	err = r.DB.WithContext(ctx).First(&item, id).Error
 	if err != nil {
 		return nil, err
 	}
 	return &item, nil
 }
-func (r *PostgresItemRepo) GetByOrderID(id uint) ([]*models.Item, error) {
+func (r *PostgresItemRepo) GetByOrderID(ctx context.Context, id uint) (_ []*models.Item, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	items := make([]*models.Item, 0)
-	err := r.DB.Where("order_id = ?", id).Order("id ASC").Find(&items).Error
+	err = r.DB.WithContext(ctx).Where("order_id = ?", id).Order("id ASC").Find(&items).Error
 	return items, err
 }
-func (r *PostgresItemRepo) GetByProductID(id uint) ([]*models.Item, error) {
+func (r *PostgresItemRepo) GetByProductID(ctx context.Context, id uint) (_ []*models.Item, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	items := make([]*models.Item, 0)
-	err := r.DB.Where("product_id = ?", id).Order("id ASC").Find(&items).Error
+	err = r.DB.WithContext(ctx).Where("product_id = ?", id).Order("id ASC").Find(&items).Error
 	return items, err
 }
-func (r *PostgresItemRepo) Create(i *models.Item) (uint, error) {
+func (r *PostgresItemRepo) Create(ctx context.Context, i *models.Item) (_ uint, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	i.Model = gorm.Model{}
-	err := r.DB.Create(i).Error
+	err = r.DB.WithContext(ctx).Create(i).Error
 	return i.ID, err
 }
-func (r *PostgresItemRepo) Update(i *models.Item, fields []string) (*models.Item, error) {
+func (r *PostgresItemRepo) Update(ctx context.Context, i *models.Item, fields []string) (_ *models.Item, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	if len(fields) == 0 {
 		fields = []string{"orderid", "productid", "quantity", "unitprice"}
 	}
@@ -96,17 +121,27 @@ func (r *PostgresItemRepo) Update(i *models.Item, fields []string) (*models.Item
 			return nil, fmt.Errorf("field %s is not editable", f)
 		}
 	}
-	result := r.DB.Model(&models.Item{}).Where("id = ?", i.ID).Updates(values)
-	if result.Error != nil {
-		return nil, result.Error
+	var updated models.Item
+	err = r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.Item{}).Where("id = ?", i.ID).Updates(values)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return tx.First(&updated, i.ID).Error
+	})
+	if err != nil {
+		return nil, err
 	}
-	if result.RowsAffected == 0 {
-		return nil, gorm.ErrRecordNotFound
-	}
-	return r.GetByID(i.ID)
+	return &updated, nil
 }
-func (r *PostgresItemRepo) Delete(id uint) error {
-	result := r.DB.Unscoped().Delete(&models.Item{}, id)
+func (r *PostgresItemRepo) Delete(ctx context.Context, id uint) (err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	result := r.DB.WithContext(ctx).Unscoped().Delete(&models.Item{}, id)
 	if result.Error != nil {
 		return result.Error
 	}

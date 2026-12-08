@@ -179,6 +179,7 @@ func NewUsersService(config *UsersServiceConfig) (*UsersService, error) {
 // NewUsersServiceRouter creates and returns a new http router for the users service.
 func (s *UsersService) NewUsersServiceRouter(db *driver.DB) *mux.Router {
 	r := mux.NewRouter()
+	r.Use(requestDeadline)
 
 	r.HandleFunc(usersAPIBaseRoute, cors.SendPreflightHeaders(s.getUsersEndpointOptions(), nil)).Methods(http.MethodOptions)
 	r.HandleFunc(usersLoginAPIRoute, s.getLoginAPIHandler()).Methods(s.getLoginAPIOptions().AllowedMethods...)

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,7 +18,7 @@ type accountHandlerRepo struct {
 	seek   *repository.PageSeekOptions
 }
 
-func (r *accountHandlerRepo) LookupAccounts(seek *repository.PageSeekOptions, accountID *uint) ([]models.AccountOption, int64, error) {
+func (r *accountHandlerRepo) LookupAccounts(_ context.Context, seek *repository.PageSeekOptions, accountID *uint) ([]models.AccountOption, int64, error) {
 	r.called, r.seek, r.scope = true, seek, accountID
 	return []models.AccountOption{}, 0, nil
 }

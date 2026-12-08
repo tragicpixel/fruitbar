@@ -1,6 +1,7 @@
 package product
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"github.com/tragicpixel/fruitbar/pkg/models"
@@ -15,8 +16,11 @@ var ErrInUse = errors.New("product is used by an order and cannot be deleted")
 type PostgresProductRepo struct{ DB *gorm.DB }
 
 func NewPostgresProductRepo(db *gorm.DB) repository.Product { return &PostgresProductRepo{DB: db} }
-func (r *PostgresProductRepo) Count(s *repository.PageSeekOptions) (int64, error) {
-	db, err := repository.ApplyListFilters(r.DB.Model(&models.Product{}), s, repository.ListProducts)
+func (r *PostgresProductRepo) Count(ctx context.Context, s *repository.PageSeekOptions) (_ int64, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	db, err := repository.ApplyListFilters(r.DB.WithContext(ctx).Model(&models.Product{}), s, repository.ListProducts)
 	if err != nil {
 		return 0, err
 	}
@@ -24,8 +28,11 @@ func (r *PostgresProductRepo) Count(s *repository.PageSeekOptions) (int64, error
 	err = db.Count(&n).Error
 	return n, err
 }
-func (r *PostgresProductRepo) Fetch(s *repository.PageSeekOptions) ([]*models.Product, error) {
-	db, err := repository.ApplyListFilters(r.DB, s, repository.ListProducts)
+func (r *PostgresProductRepo) Fetch(ctx context.Context, s *repository.PageSeekOptions) (_ []*models.Product, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	db, err := repository.ApplyListFilters(r.DB.WithContext(ctx), s, repository.ListProducts)
 	if err != nil {
 		return nil, err
 	}
@@ -40,26 +47,38 @@ func (r *PostgresProductRepo) Fetch(s *repository.PageSeekOptions) ([]*models.Pr
 	}
 	return p, err
 }
-func (r *PostgresProductRepo) Exists(id uint) (bool, error) {
+func (r *PostgresProductRepo) Exists(ctx context.Context, id uint) (_ bool, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	var n int64
-	err := r.DB.Model(&models.Product{}).Where("id = ?", id).Count(&n).Error
+	err = r.DB.WithContext(ctx).Model(&models.Product{}).Where("id = ?", id).Count(&n).Error
 	return n > 0, err
 }
-func (r *PostgresProductRepo) GetByID(id uint) (*models.Product, error) {
+func (r *PostgresProductRepo) GetByID(ctx context.Context, id uint) (_ *models.Product, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	var p models.Product
-	err := r.DB.First(&p, id).Error
+	err = r.DB.WithContext(ctx).First(&p, id).Error
 	if err != nil {
 		return nil, err
 	}
 	return &p, nil
 }
-func (r *PostgresProductRepo) Create(p *models.Product) (uint, error) {
+func (r *PostgresProductRepo) Create(ctx context.Context, p *models.Product) (_ uint, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	p.Model = gorm.Model{}
 	p.Version = 1
-	err := r.DB.Create(p).Error
+	err = r.DB.WithContext(ctx).Create(p).Error
 	return p.ID, err
 }
-func (r *PostgresProductRepo) Update(p *models.Product, fields []string) (*models.Product, error) {
+func (r *PostgresProductRepo) Update(ctx context.Context, p *models.Product, fields []string) (_ *models.Product, err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
 	if err := models.ValidateVersion(p.Version); err != nil {
 		return nil, err
 	}
@@ -82,7 +101,7 @@ func (r *PostgresProductRepo) Update(p *models.Product, fields []string) (*model
 		}
 	}
 	var updated models.Product
-	err := r.DB.Transaction(func(tx *gorm.DB) error {
+	err = r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&updated, p.ID).Error; err != nil {
 			return err
 		}
@@ -100,8 +119,11 @@ func (r *PostgresProductRepo) Update(p *models.Product, fields []string) (*model
 	}
 	return &updated, nil
 }
-func (r *PostgresProductRepo) Delete(id uint) error {
-	return r.DB.Transaction(func(tx *gorm.DB) error {
+func (r *PostgresProductRepo) Delete(ctx context.Context, id uint) (err error) {
+	ctx, cancel := repository.DatabaseContext(ctx)
+	defer cancel()
+	defer func() { err = repository.ContextError(ctx, err) }()
+	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var p models.Product
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&p, id).Error; err != nil {
 			return err

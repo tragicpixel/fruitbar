@@ -4,6 +4,12 @@ Fruitbar is a small CRUD portfolio project: manage fruit products, user accounts
 
 The focus is straightforward data entry with tested authorization, validation, and database behavior. Payments are simulated. Stock is an editable product attribute, not an inventory reservation system.
 
+## Portfolio walkthrough
+
+[Architecture and design decisions](docs/portfolio.md) · [Watch the captioned demo](docs/demo/fruitbar-demo.mp4) · [Video transcript](docs/demo/transcript.md)
+
+The short recording follows a real product and order through creation, search, updates, reloads, and deletion against the Docker app. The walkthrough explains the choices behind those flows and the project's deliberately small scope.
+
 ## Run the demo
 
 Requires Docker with Compose and Node.js 24.15+ (or 26+) for the configuration helper.

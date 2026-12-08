@@ -305,7 +305,8 @@ func (h *User) Login(w http.ResponseWriter, r *http.Request) {
 	json.WriteResponse(w, http.StatusOK, json.Response{Token: token})
 }
 
-// IsAuthorized also checks current account state so deletion or role changes revoke old tokens.
+// IsAuthorized checks the current session revision so credential/permission
+// changes revoke old tokens permanently, even if a previous role is restored.
 func (h *User) IsAuthorized(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodOptions {
@@ -331,6 +332,10 @@ func (h *User) IsAuthorized(next http.HandlerFunc) http.HandlerFunc {
 		}
 		if user.Role != claims.UserRole {
 			json.WriteErrorResponse(w, http.StatusUnauthorized, "Account permissions changed; sign in again")
+			return
+		}
+		if models.ValidateVersion(user.AuthVersion) != nil || user.AuthVersion != claims.AuthVersion {
+			json.WriteErrorResponse(w, http.StatusUnauthorized, "Account credentials or permissions changed; sign in again")
 			return
 		}
 		next(w, r)

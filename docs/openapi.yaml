@@ -11,7 +11,11 @@ info:
 
     POST and PUT bodies require Content-Type application/json, one JSON object, and at most
     1048576 bytes. Unknown request fields are rejected. Authentication requires
-    a signed, unexpired JWT and a current account with the same role as its token.
+    a signed, unexpired JWT and a current account with the same role and AuthVersion
+    as its token. Password resets and actual role changes increment the account's
+    internal session revision atomically with the update. Older tokens return 401,
+    even if a previous role is restored. Name-only edits, blank passwords, and
+    unchanged roles preserve sessions. Legacy tokens without AuthVersion are rejected.
     Every documented path also accepts unauthenticated OPTIONS with status 200
     and CORS headers. Unsupported methods return 405, which may have no JSON body.
 
@@ -65,6 +69,7 @@ paths:
       tags: [Users]
       operationId: login
       summary: Exchange account credentials for a JWT
+      description: The signed token includes the current AuthVersion. A password reset or role change invalidates previously issued tokens; sign in again using current credentials. Requests already authorized before the change may finish.
       security: []
       requestBody:
         required: true
@@ -686,7 +691,7 @@ components:
             version: {$ref: '#/components/schemas/Version'}
             name: {type: string}
             role: {$ref: '#/components/schemas/Role'}
-      description: No plaintext password or password hash is serialized.
+      description: No plaintext password, password hash, or internal auth_version is serialized. The public version tracks edits and deletes; it is independent of the session revision in JWTs.
     ProductWrite:
       type: object
       additionalProperties: false

@@ -86,7 +86,7 @@ func userTestRequest(t *testing.T, method, url, body, role string) *http.Request
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := jwtrepo.NewJWTRepository().GenerateToken(&config, &models.User{Model: gorm.Model{ID: 1}, Name: "admin", Role: role})
+	token, err := jwtrepo.NewJWTRepository().GenerateToken(&config, &models.User{Model: gorm.Model{ID: 1}, Name: "admin", Role: role, AuthVersion: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +129,8 @@ func TestUserMutationGuards(t *testing.T) {
 		{"customer cannot grant self admin", "/users", `{"id":1,"name":"customer","role":"admin"}`, "customer", 403},
 		{"unknown selected field", "/users?fields=role,ID", `{"id":2,"version":1,"role":"admin"}`, "admin", 400},
 		{"version is not editable", "/users?fields=version", `{"id":2,"version":1}`, "admin", 400},
+		{"session version is not editable", "/users?fields=auth_version", `{"id":2,"version":1}`, "admin", 400},
+		{"session version is not an input field", "/users", `{"id":2,"version":1,"auth_version":1}`, "admin", 400},
 		{"unknown body field", "/users", `{"id":2,"name":"new","role":"admin","CreatedAt":"2020-01-01T00:00:00Z"}`, "admin", 400},
 		{"zero id", "/users", `{"id":0,"name":"new","role":"admin"}`, "admin", 400},
 	} {

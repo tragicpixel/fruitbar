@@ -29,9 +29,9 @@ func TestOrderIdempotencyMigrationUpgradesAndPreservesLedger(t *testing.T) {
 	if err := up(context.Background(), db, files); err != nil {
 		t.Fatal(err)
 	}
-	before := snapshot(t, db)
+	before := snapshot(t, db, "auth_version")
 	runMigrations(t, db)
-	if !reflect.DeepEqual(before, snapshot(t, db)) {
+	if !reflect.DeepEqual(before, snapshot(t, db, "auth_version")) {
 		t.Fatal("adding the creation ledger changed existing records or sequences")
 	}
 	orm, err := gorm.Open(postgres.New(postgres.Config{Conn: db}), &gorm.Config{})

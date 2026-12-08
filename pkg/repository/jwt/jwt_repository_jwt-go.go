@@ -26,7 +26,7 @@ func (r *JWTRepository) GenerateToken(j *models.JwtWrapper, u *models.User) (str
 	if err := validateConfig(j); err != nil {
 		return "", err
 	}
-	if u == nil || u.ID == 0 || roles.IsValid(u.Role) != nil {
+	if u == nil || u.ID == 0 || roles.IsValid(u.Role) != nil || models.ValidateVersion(u.AuthVersion) != nil {
 		return "", errors.New("invalid token user")
 	}
 	now := time.Now()
@@ -37,7 +37,7 @@ func (r *JWTRepository) GenerateToken(j *models.JwtWrapper, u *models.User) (str
 			Issuer:    j.Issuer,
 			Subject:   strconv.FormatUint(uint64(u.ID), 10),
 		},
-		UserID: u.ID, UserName: u.Name, UserRole: u.Role,
+		UserID: u.ID, UserName: u.Name, UserRole: u.Role, AuthVersion: u.AuthVersion,
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(j.SecretKey))
 }
@@ -53,7 +53,7 @@ func (r *JWTRepository) ValidateToken(j *models.JwtWrapper, signedToken string) 
 	if err != nil {
 		return nil, err
 	}
-	if !token.Valid || claims.UserID == 0 || roles.IsValid(claims.UserRole) != nil || claims.Subject != strconv.FormatUint(uint64(claims.UserID), 10) {
+	if !token.Valid || claims.UserID == 0 || roles.IsValid(claims.UserRole) != nil || models.ValidateVersion(claims.AuthVersion) != nil || claims.Subject != strconv.FormatUint(uint64(claims.UserID), 10) {
 		return nil, errors.New("invalid token claims")
 	}
 	return claims, nil

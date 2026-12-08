@@ -48,11 +48,11 @@ func (repo *contextUserRepo) GetByUsername(ctx context.Context, name string) (*m
 	if !repo.foundUsername {
 		return nil, gorm.ErrRecordNotFound
 	}
-	return &models.User{Model: gorm.Model{ID: 1}, Name: name, Role: "admin"}, nil
+	return &models.User{Model: gorm.Model{ID: 1}, Name: name, Role: "admin", AuthVersion: 1}, nil
 }
 func (repo *contextUserRepo) GetByID(ctx context.Context, id uint) (*models.User, error) {
 	err := repo.trace.record(ctx, "user read")
-	return &models.User{Model: gorm.Model{ID: id}, Name: "admin", Role: "admin"}, err
+	return &models.User{Model: gorm.Model{ID: id}, Name: "admin", Role: "admin", AuthVersion: 1}, err
 }
 func (repo *contextUserRepo) Fetch(ctx context.Context, _ *repository.PageSeekOptions) ([]*models.User, error) {
 	return nil, repo.trace.record(ctx, "user list")

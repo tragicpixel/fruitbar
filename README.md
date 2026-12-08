@@ -8,7 +8,7 @@ Fruitbar is a full-stack order-management application built with Go, React, and 
 
 ## Engineering highlights
 
-- **Server-enforced permissions:** admins manage accounts and products; admins and employees manage all orders; customers can access only their own orders.
+- **Server-enforced permissions:** admins manage accounts and products; admins and employees manage all orders; customers can access only their own orders. Password resets and role changes invalidate the account's existing sessions.
 - **Consistent order data:** order and item writes share a transaction. Saved line prices survive catalog price changes, totals are calculated in integer cents, and referenced accounts and products cannot be deleted.
 - **Draft protection:** version checks reject stale updates and deletes, and unsaved edits prompt before navigation, reset, reload, or logout. Failed writes preserve the draft.
 - **Safe order retries:** after a lost creation response, the editor retries the original submission with the same key. PostgreSQL prevents duplicate orders, including concurrent retries.

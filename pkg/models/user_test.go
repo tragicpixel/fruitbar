@@ -15,11 +15,12 @@ func TestUserJSONAcceptsPasswordButNeverReturnsIt(t *testing.T) {
 		t.Fatal("password input not decoded")
 	}
 	user.Password = "$2a$10$privatehash"
+	user.AuthVersion = 12345
 	body, err := json.Marshal(user)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(body), "password") || strings.Contains(string(body), "privatehash") {
+	if strings.Contains(string(body), "password") || strings.Contains(string(body), "privatehash") || strings.Contains(string(body), "12345") || strings.Contains(string(body), "AuthVersion") {
 		t.Fatalf("credential leaked: %s", body)
 	}
 }

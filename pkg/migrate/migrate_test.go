@@ -23,7 +23,7 @@ func TestMigrationFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) != 3 || migrations[0].name != "initial" || migrations[1].name != "record_versions" || migrations[2].name != "order_idempotency" {
+	if len(migrations) != 4 || migrations[0].name != "initial" || migrations[1].name != "record_versions" || migrations[2].name != "order_idempotency" || migrations[3].name != "auth_versions" {
 		t.Fatalf("unexpected migration sequence: %+v", migrations)
 	}
 	unix := fstest.MapFS{"migrations/0001_example.sql": {Data: []byte("SELECT 1;\nSELECT 2;\n")}}
@@ -110,7 +110,7 @@ func scalar(t *testing.T, db *sql.DB, query string) int64 {
 func TestMigrateFreshAndRepeat(t *testing.T) {
 	db, _ := migrationDB(t)
 	runMigrations(t, db)
-	for table, want := range map[string]int64{"users": 3, "products": 4, "orders": 1, "items": 2, "order_creations": 0, "schema_migrations": 3} {
+	for table, want := range map[string]int64{"users": 3, "products": 4, "orders": 1, "items": 2, "order_creations": 0, "schema_migrations": 4} {
 		if got := scalar(t, db, "SELECT count(*) FROM "+table); got != want {
 			t.Fatalf("%s count=%d, want %d", table, got, want)
 		}
@@ -125,6 +125,7 @@ func TestMigrateFreshAndRepeat(t *testing.T) {
 		}
 	}
 	assertVersions(t, db)
+	assertInitialAuthVersions(t, db)
 	before := snapshot(t, db)
 	runMigrations(t, db)
 	if !reflect.DeepEqual(before, snapshot(t, db)) {
@@ -151,12 +152,18 @@ func legacyDB(t *testing.T) *sql.DB {
 	return db
 }
 
-func snapshot(t *testing.T, db *sql.DB) map[string]string {
+func snapshot(t *testing.T, db *sql.DB, addedColumns ...string) map[string]string {
 	t.Helper()
 	result := make(map[string]string)
+	projection := "to_jsonb(t)"
+	// Upgrade comparisons omit only columns introduced by the migrations under
+	// test. Ordinary snapshots retain every column, including both revisions.
+	for _, column := range addedColumns {
+		projection += " - '" + strings.ReplaceAll(column, "'", "''") + "'"
+	}
 	for _, table := range []string{"users", "products", "orders", "items"} {
 		var data string
-		if err := db.QueryRow("SELECT COALESCE(jsonb_agg(to_jsonb(t) - 'version' ORDER BY id), '[]'::jsonb)::text FROM " + table + " t").Scan(&data); err != nil {
+		if err := db.QueryRow("SELECT COALESCE(jsonb_agg(" + projection + " ORDER BY id), '[]'::jsonb)::text FROM " + table + " t").Scan(&data); err != nil {
 			t.Fatal(err)
 		}
 		result[table] = data
@@ -190,18 +197,20 @@ func TestAdoptLegacyPreservesExistingRecordsAndSequences(t *testing.T) {
 	execSQL(t, db, `INSERT INTO items(order_id,product_id,quantity,unit_price)
 		SELECT o.id,p.id,2,7.25 FROM orders o JOIN users u ON u.id=o.owner_id
 		CROSS JOIN products p WHERE u.name='Existing customer' AND p.name='Existing product'`)
-	before := snapshot(t, db)
+	before := snapshot(t, db, "version", "auth_version")
 	runMigrations(t, db)
 	assertVersions(t, db)
-	if !reflect.DeepEqual(before, snapshot(t, db)) {
+	assertInitialAuthVersions(t, db)
+	if !reflect.DeepEqual(before, snapshot(t, db, "version", "auth_version")) {
 		t.Fatal("legacy adoption changed existing records or ID sequences")
 	}
 	if got := scalar(t, db, "SELECT count(*) FROM users WHERE name='admin'"); got != 0 {
 		t.Fatal("adoption recreated a renamed demo account")
 	}
-	if got := scalar(t, db, "SELECT count(*) FROM schema_migrations"); got != 3 {
-		t.Fatalf("recorded %d migrations, want 3", got)
+	if got := scalar(t, db, "SELECT count(*) FROM schema_migrations"); got != 4 {
+		t.Fatalf("recorded %d migrations, want 4", got)
 	}
+	before = snapshot(t, db)
 	runMigrations(t, db)
 	if !reflect.DeepEqual(before, snapshot(t, db)) {
 		t.Fatal("repeated adoption changed records or ID sequences")
@@ -275,7 +284,7 @@ func TestFailedMigrationRollsBackDDLHistoryAndData(t *testing.T) {
 func TestRejectChangedOrNewerMigrationHistory(t *testing.T) {
 	for name, change := range map[string]string{
 		"changed checksum": "UPDATE schema_migrations SET checksum='changed' WHERE version=1",
-		"newer version":    "INSERT INTO schema_migrations(version,name,checksum) VALUES(4,'future','future')",
+		"newer version":    "INSERT INTO schema_migrations(version,name,checksum) VALUES(5,'future','future')",
 	} {
 		t.Run(name, func(t *testing.T) {
 			db, _ := migrationDB(t)
@@ -315,7 +324,7 @@ func TestConcurrentMigrationRuns(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	if got := scalar(t, first, "SELECT count(*) FROM schema_migrations"); got != 3 {
+	if got := scalar(t, first, "SELECT count(*) FROM schema_migrations"); got != 4 {
 		t.Fatalf("concurrent runs recorded %d migrations", got)
 	}
 	if got := scalar(t, first, "SELECT count(*) FROM users"); got != 3 {

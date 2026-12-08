@@ -12,7 +12,8 @@ type JwtWrapper struct {
 // JwtClaim holds the standard JWT claim in addition to any other claims made that will need to be verified by the fruitbar application.
 type JwtClaim struct {
 	jwt.RegisteredClaims
-	UserID   uint
-	UserName string
-	UserRole string
+	UserID      uint
+	UserName    string
+	UserRole    string
+	AuthVersion int64
 }

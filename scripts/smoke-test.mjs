@@ -199,6 +199,37 @@ try {
   check(stored.subtotal === 3.75 && stored.tax === 0.19 && stored.total === 3.94, 'Updated order totals are incorrect');
   check(stored.items.length === 1 && stored.items[0].quantity === 3 && stored.items[0].unitprice === 1.25, 'Order item update or price snapshot failed');
   check(stored.paymentinfo.cash === false, 'Mock payment update was not persisted');
+
+  stage = 'password and role changes invalidate existing sessions';
+  let account = single(await request('users?fields=role,password', {
+    token: adminToken, method: 'PUT',
+    data: { ID: user.ID, version: persistedUser.version, role: 'customer', password: '' },
+  }));
+  await read('orders', order.ID, customerToken); // Unchanged role and blank password keep the session.
+  const replacementPassword = `Replacement1!${randomUUID()}`;
+  account = single(await request('users?fields=password', {
+    token: adminToken, method: 'PUT',
+    data: { ID: user.ID, version: account.version, password: replacementPassword },
+  }));
+  check(!['password', 'auth_version', 'AuthVersion'].some(field => Object.hasOwn(account, field)), 'User response exposed credentials or internal session metadata');
+  for (const resource of ['products', 'orders', `users/accounts?id=${user.ID}`]) {
+    await request(resource, { token: customerToken, expected: 401 });
+  }
+  await request('users/login', { method: 'POST', data: { name: renamedUser, password }, expected: 401 });
+  const resetToken = await login(renamedUser, replacementPassword);
+  await read('orders', order.ID, resetToken);
+  account = single(await request('users?fields=role', {
+    token: adminToken, method: 'PUT', data: { ID: user.ID, version: account.version, role: 'employee' },
+  }));
+  await request('products', { token: resetToken, expected: 401 });
+  const changedRoleToken = await login(renamedUser, replacementPassword);
+  await request('orders', { token: changedRoleToken });
+  await request('users?fields=role', {
+    token: adminToken, method: 'PUT', data: { ID: user.ID, version: account.version, role: 'customer' },
+  });
+  await request('products', { token: resetToken, expected: 401 }); // Returning to the old role cannot revive it.
+  await request('products', { token: changedRoleToken, expected: 401 });
+  await read('orders', order.ID, await login(renamedUser, replacementPassword));
 } catch (error) {
   failure = `${stage}: ${error.message}`;
 } finally {

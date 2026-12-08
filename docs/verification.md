@@ -4,6 +4,15 @@ These notes record local verification at specific stages of development. Counts 
 
 For reproducible commands and prerequisites, see the [development guide](development.md#tests-and-builds). The [CI workflow](../.github/workflows/ci.yml) defines automated verification.
 
+## December 8, 2026: password and role session invalidation
+
+- Go vet and the full Go suite passed with PostgreSQL, race detection, and coverage reporting.
+- Repository, JWT, and API regressions verified atomic session-revision changes, invalidation of multiple earlier tokens across all three APIs, password resets including the same password, role changes away and back, fresh login, self-password changes, and rejection of legacy tokens. Name-only, blank-password, unchanged-role, stale, and failed updates preserve existing sessions.
+- Migration tests covered fresh setup and the version-3 upgrade, constraints, default session revisions, runtime schema checks, and repeat migration. Applying migration 0004 to the local demo preserved all five existing table counts/data hashes and ID sequences; existing accounts received session revision 1.
+- All 116 frontend tests and the production UI build passed. The migrator and all three API images also built; updated services became healthy after the coordinated migration/restart.
+- The rebuilt Docker demo passed all 76 HTTP smoke checks and all 21 Chromium tests, including separate admin/customer sessions, password-reset login recovery, and a role change away and back before the old session's next request.
+- Smoke and browser fixtures removed their temporary business records. Seeded demo credentials and roles remained unchanged; pre-upgrade browser tokens require a fresh login.
+
 ## December 8, 2026: version-checked deletes
 
 - Go vet and the full Go suite passed with PostgreSQL, race detection, and coverage reporting.

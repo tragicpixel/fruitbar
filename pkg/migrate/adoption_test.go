@@ -42,10 +42,11 @@ func TestAdoptRenamedAndReformattedLegacyChecks(t *testing.T) {
 		ALTER TABLE products ADD CONSTRAINT renamed_stock_check CHECK (
 			(num_in_stock) >= ( 0 )
 		)`)
-	before := snapshot(t, db)
+	before := snapshot(t, db, "version", "auth_version")
 	runMigrations(t, db)
 	assertVersions(t, db)
-	if !reflect.DeepEqual(before, snapshot(t, db)) {
+	assertInitialAuthVersions(t, db)
+	if !reflect.DeepEqual(before, snapshot(t, db, "version", "auth_version")) {
 		t.Fatal("adopting renamed equivalent checks changed rows or sequences")
 	}
 	execSQL(t, db, "UPDATE products SET num_in_stock=0 WHERE id=1")
@@ -109,7 +110,7 @@ func TestRejectFruitbarRelationsInFallbackSchema(t *testing.T) {
 				t.Error("search_path rejection changed the original rows or sequences")
 			}
 			if state == "versioned" {
-				if got := scalar(t, db, "SELECT count(*) FROM schema_migrations"); got != 3 {
+				if got := scalar(t, db, "SELECT count(*) FROM schema_migrations"); got != 4 {
 					t.Errorf("changed original migration history: got %d versions", got)
 				}
 			} else {

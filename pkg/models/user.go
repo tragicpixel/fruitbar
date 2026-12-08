@@ -14,10 +14,11 @@ import (
 // User holds information about a given user account.
 type User struct {
 	gorm.Model
-	Version  int64  `json:"version" gorm:"not null;default:1"`
-	Name     string `json:"name" gorm:"uniqueIndex;not null"`
-	Password string `json:"password"`
-	Role     string `json:"role"`
+	Version     int64  `json:"version" gorm:"not null;default:1"`
+	AuthVersion int64  `json:"-" gorm:"not null;default:1"`
+	Name        string `json:"name" gorm:"uniqueIndex;not null"`
+	Password    string `json:"password"`
+	Role        string `json:"role"`
 }
 
 // MarshalJSON keeps credentials out of every API response, including create/update.

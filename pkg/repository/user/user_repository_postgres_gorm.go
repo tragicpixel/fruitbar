@@ -135,6 +135,7 @@ func (r *PostgresUserRepo) Create(ctx context.Context, u *models.User) (_ uint, 
 	defer cancel()
 	defer func() { err = repository.ContextError(ctx, err) }()
 	u.Version = 1
+	u.AuthVersion = 1
 	if err := r.DB.WithContext(ctx).Create(u).Error; err != nil {
 		return 0, userWriteError(err)
 	}
@@ -177,6 +178,16 @@ func (r *PostgresUserRepo) Update(ctx context.Context, u *models.User, fields []
 		}
 		if updated.Version != u.Version || updated.Version >= models.MaxVersion {
 			return repository.ErrConflict
+		}
+		password, passwordSelected := updates["password"]
+		role, roleSelected := updates["role"]
+		if (passwordSelected && password != updated.Password) || (roleSelected && role != updated.Role) {
+			if updated.AuthVersion < 1 || updated.AuthVersion >= models.MaxVersion {
+				return repository.ErrConflict
+			}
+			// Commit the credential/permission change and revocation together.
+			// A combined password and role update advances the session revision once.
+			updates["auth_version"] = updated.AuthVersion + 1
 		}
 		updates["version"] = updated.Version + 1
 		if len(updates) > 0 {

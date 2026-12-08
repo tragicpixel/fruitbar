@@ -35,6 +35,22 @@ These are cooperative context deadlines for database work, alongside the HTTP se
 
 A database deadline returns HTTP 504 with `error.kind: "timeout"`, including during authentication. It does not invalidate the session. Disconnected/canceled callers receive no attempted error body. The client keeps its draft and does not automatically retry writes. A write might have committed before its response was lost, so a timeout alone does not prove that nothing was saved. Order creation has the recovery flow below; check saved state before retrying other writes.
 
+## Session invalidation
+
+Every JWT includes the account's `AuthVersion` at login. All three APIs compare it with the current account's internal `auth_version` on each protected request, alongside the existing signature, expiry, role, and account-existence checks. A mismatch returns HTTP 401, and the browser clears the session and shows login on its next protected request. Requests already authorized before an account change may finish; this is request-time invalidation, not cancellation of in-flight work.
+
+A nonblank password reset or an actual role change advances the session revision once in the same transaction as the user update. Resetting to the same password still invalidates sessions. Changing a role away and back never revives an old token. Name-only edits, unchanged roles, and blank passwords preserve sessions; rejected, stale, or rolled-back updates do not revoke them. New logins use the current credentials and session revision. This revision is separate from the public record `version` used for edit/delete conflicts, is omitted from user/account responses, and cannot be set through the API.
+
+Migration `0004_auth_versions.sql` initializes existing accounts at session revision 1 without changing their credentials or other records. Tokens issued before this release lack `AuthVersion` and are rejected: everyone must sign in again after upgrading. Stop the old API processes before migration and restart all three with the new code so no old writer can bypass invalidation. With the existing local Docker database running:
+
+```sh
+docker compose build migrate orders-api products-api users-api fruitbar-ui
+docker compose stop orders-api products-api users-api
+docker compose run --no-deps --rm migrate
+docker compose up -d --wait --no-deps orders-api products-api users-api
+docker compose up -d --wait --no-deps fruitbar-ui
+```
+
 ## Version-checked updates and deletes
 
 Users, products, and orders return a `version` with each record. Send that last-read value in the body of a PUT, or in the query string of a DELETE: `DELETE /api/orders?id=42&version=3`. Every delete requires exactly one `version` parameter containing an integer from 1 through 9007199254740991. Missing, repeated, or invalid versions return HTTP 400; clients using the old ID-only delete contract must first read the record and include its version.
@@ -57,7 +73,7 @@ Keys have no automatic expiry in this demo. Order deletion keeps a tombstone so 
 
 ## Schema migrations
 
-Versioned SQL lives in [database/migrations](../database/migrations). `0001_initial.sql` creates and seeds an empty database. `0002_record_versions.sql` adds a version column to existing users, products, and orders, starting every record at 1 while preserving its other values and references. `0003_order_idempotency.sql` adds the order-creation ledger without changing existing orders.
+Versioned SQL lives in [database/migrations](../database/migrations). `0001_initial.sql` creates and seeds an empty database. `0002_record_versions.sql` adds a version column to existing users, products, and orders, starting every record at 1 while preserving its other values and references. `0003_order_idempotency.sql` adds the order-creation ledger without changing existing orders. `0004_auth_versions.sql` adds the internal user session revision; follow the [session invalidation rollout](#session-invalidation) when upgrading a running instance.
 
 Compose runs migrations before starting the APIs. To apply them explicitly:
 
@@ -128,6 +144,8 @@ npm run test:e2e
 The suite uses the documented demo accounts and the real APIs and database. The CRUD journey creates a product, creates and edits an order, reloads both records to verify persistence and totals, deletes them through the UI, and logs out. Other tests cover stale edits in separate browser sessions, keyboard navigation, associated field errors, and scrollable tables at a 320px viewport. Separate two-session delete journeys cover products, orders, and users: canceled confirmation sends no delete, a stale version preserves both the newer saved record and the local draft, and reloading permits a newly confirmed delete with the current version.
 
 Order workflow tests cover employee account selection by name, persistence of the selected owner, and the customer's fixed account. Draft checks exercise canceled navigation, browser history, reset, native reload warnings, and logout, along with failed saves and navigation after successful saves.
+
+Session tests use disposable accounts and separate admin/customer browser sessions. They verify that password resets require a new login, old credentials fail, current credentials recover access, and changing a role away and back cannot restore an old session. Saving an unchanged role and blank password keeps the current session. Seeded demo credentials and roles are never changed by these tests.
 
 Cleanup regressions let a product or order POST commit, then drop its response before the browser receives it. An independent check verifies that teardown removes those records and preserves similarly named products and unrelated orders. Cleanup records creation requests before waiting for responses; missing IDs are recovered using the exact unique product name or the order's owner and run-specific product. Browser fixtures also track uniquely named test users. Cleanup reads each run-owned record and sends its current version when deleting; a conflicting delete fails cleanup rather than bypassing the version check. Recovery and deletion are bounded; unresolved writes fail the test.
 

@@ -44,6 +44,7 @@ export default function ViewEditUser() {
     <EditorStatus editor={editor} />
     <ValidationSummary errors={validation.errors} />
     {!canEdit && <p>Only administrators can change user accounts.</p>}
+    {id && <p className="field-help">Existing sessions must sign in again after a password or role change.</p>}
     <form noValidate onSubmit={submit}><fieldset disabled={busy || !loaded || !canEdit}>
       <div className="form-section"><h3>Account details</h3><div className="form-grid">
       <Field id="user-name" label="Username" error={validation.errors.name}><input name="name" autoComplete="off" required maxLength="100" value={form.name} onChange={change} /></Field>

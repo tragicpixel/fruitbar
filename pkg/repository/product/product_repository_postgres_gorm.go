@@ -1,117 +1,116 @@
-// Package product provides implementations of a Product repository.
 package product
 
 import (
 	"errors"
-
+	"fmt"
 	"github.com/tragicpixel/fruitbar/pkg/models"
 	"github.com/tragicpixel/fruitbar/pkg/repository"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"sort"
 )
 
-// PostgresProductRepo represents an implementation of a Product repository using postgres.
-type PostgresProductRepo struct {
-	DB *gorm.DB
-}
+var ErrInUse = errors.New("product is used by an order and cannot be deleted")
 
-// NewPostgresProductRepo creates a new postgres product repository.
-func NewPostgresProductRepo(db *gorm.DB) repository.Product {
-	return &PostgresProductRepo{
-		DB: db,
-	}
-}
+type PostgresProductRepo struct{ DB *gorm.DB }
 
-func (r *PostgresProductRepo) Count(seek *repository.PageSeekOptions) (count int64, err error) {
-	var result *gorm.DB
-	switch seek.Direction {
+func NewPostgresProductRepo(db *gorm.DB) repository.Product { return &PostgresProductRepo{DB: db} }
+func seekQuery(db *gorm.DB, s *repository.PageSeekOptions) (*gorm.DB, error) {
+	switch s.Direction {
 	case repository.SeekDirectionBefore:
-		result = r.DB.Model(&models.Product{}).Where("ID < ?", seek.StartId).Count(&count)
+		return db.Where("id < ?", s.StartId), nil
 	case repository.SeekDirectionAfter:
-		result = r.DB.Model(&models.Product{}).Where("ID > ?", seek.StartId).Count(&count)
+		return db.Where("id > ?", s.StartId), nil
 	case repository.SeekDirectionNone:
-		result = r.DB.Model(&models.Product{}).Count(&count)
-	default:
-		return -1, errors.New("invalid seek direction")
-	}
-	if result.Error != nil {
-		return -1, result.Error
-	}
-	return count, nil
-}
-
-func (r *PostgresProductRepo) Fetch(seek *repository.PageSeekOptions) (products []*models.Product, err error) {
-	var result *gorm.DB
-	switch seek.Direction {
-	case repository.SeekDirectionBefore:
-		result = r.DB.Limit(seek.RecordLimit).Where("ID < ?", seek.StartId).Find(&products)
-	case repository.SeekDirectionAfter:
-		result = r.DB.Limit(seek.RecordLimit).Where("ID > ?", seek.StartId).Find(&products)
-	case repository.SeekDirectionNone:
-		result = r.DB.Limit(seek.RecordLimit).Find(&products)
+		return db, nil
 	default:
 		return nil, errors.New("invalid seek direction")
 	}
-	if result.Error != nil {
-		return nil, result.Error
-	}
-	return products, nil
 }
-
+func (r *PostgresProductRepo) Count(s *repository.PageSeekOptions) (int64, error) {
+	db, err := seekQuery(r.DB.Model(&models.Product{}), s)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	err = db.Count(&n).Error
+	return n, err
+}
+func (r *PostgresProductRepo) Fetch(s *repository.PageSeekOptions) ([]*models.Product, error) {
+	db, err := seekQuery(r.DB, s)
+	if err != nil {
+		return nil, err
+	}
+	order := "id ASC"
+	if s.Direction == repository.SeekDirectionBefore {
+		order = "id DESC"
+	}
+	p := make([]*models.Product, 0)
+	err = db.Order(order).Limit(s.RecordLimit).Find(&p).Error
+	if s.Direction == repository.SeekDirectionBefore {
+		sort.Slice(p, func(i, j int) bool { return p[i].ID < p[j].ID })
+	}
+	return p, err
+}
 func (r *PostgresProductRepo) Exists(id uint) (bool, error) {
-	var exists bool
-	result := r.DB.Model(models.Product{}).Select("COUNT(*) > 0").Where("ID = ?", id).Find(&exists)
-	if result.Error != nil {
-		return false, result.Error
-	}
-	return exists, nil
+	var n int64
+	err := r.DB.Model(&models.Product{}).Where("id = ?", id).Count(&n).Error
+	return n > 0, err
 }
-
 func (r *PostgresProductRepo) GetByID(id uint) (*models.Product, error) {
-	var product models.Product
-	result := r.DB.First(&product, id)
+	var p models.Product
+	err := r.DB.First(&p, id).Error
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+func (r *PostgresProductRepo) Create(p *models.Product) (uint, error) {
+	p.Model = gorm.Model{}
+	err := r.DB.Create(p).Error
+	return p.ID, err
+}
+func (r *PostgresProductRepo) Update(p *models.Product, fields []string) (*models.Product, error) {
+	values := map[string]interface{}{}
+	if len(fields) == 0 {
+		fields = []string{"name", "symbol", "price", "numInStock"}
+	}
+	for _, f := range fields {
+		switch f {
+		case "name":
+			values["name"] = p.Name
+		case "symbol":
+			values["symbol"] = p.Symbol
+		case "price":
+			values["price"] = p.Price
+		case "numInStock":
+			values["num_in_stock"] = p.NumInStock
+		default:
+			return nil, fmt.Errorf("field %s is not editable", f)
+		}
+	}
+	result := r.DB.Model(&models.Product{}).Where("id = ?", p.ID).Updates(values)
 	if result.Error != nil {
 		return nil, result.Error
 	}
-	return &product, nil
+	if result.RowsAffected == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return r.GetByID(p.ID)
 }
-
-func (r *PostgresProductRepo) Create(p *models.Product) (uint, error) {
-	result := r.DB.Create(&p)
-	if result.Error != nil {
-		return 0, result.Error
-	}
-	return p.ID, nil
-}
-
-func (r *PostgresProductRepo) Update(p *models.Product, fields []string) (*models.Product, error) {
-	_, err := r.GetByID(p.ID)
-	if err != nil {
-		return nil, err
-	}
-	if len(fields) > 0 { // Partial update
-		result := r.DB.Model(p).Select(fields).Updates(p)
-		if result.Error != nil {
-			return nil, err
-		}
-	} else { // Full update
-		result := r.DB.Model(p).Updates(p)
-		if result.Error != nil {
-			return nil, err
-		}
-	}
-	updatedProduct, err := r.GetByID(p.ID) // rethink returning the updated product ... this doesn't return the fully updated product
-	if err != nil {
-		return nil, err
-	}
-	return updatedProduct, nil
-}
-
 func (r *PostgresProductRepo) Delete(id uint) error {
-	// swap between these two based on some flag, set the flag in the deployment, so you can have different options for dev/test/prod builds
-	//result := r.DB.Delete(&models.Product{}, id) // soft delete
-	result := r.DB.Unscoped().Delete(&models.Product{}, id) // hard delete
-	if result.Error != nil {
-		return result.Error
-	}
-	return nil
+	return r.DB.Transaction(func(tx *gorm.DB) error {
+		var p models.Product
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&p, id).Error; err != nil {
+			return err
+		}
+		var n int64
+		if err := tx.Unscoped().Model(&models.Item{}).Where("product_id = ?", id).Count(&n).Error; err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrInUse
+		}
+		return tx.Unscoped().Delete(&p).Error
+	})
 }

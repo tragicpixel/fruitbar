@@ -12,7 +12,7 @@ import (
 	"github.com/tragicpixel/fruitbar/pkg/models"
 	"github.com/tragicpixel/fruitbar/pkg/models/roles"
 	"github.com/tragicpixel/fruitbar/pkg/utils/cors"
-	"github.com/tragicpixel/fruitbar/pkg/utils/json"
+
 	"github.com/tragicpixel/fruitbar/pkg/utils/log"
 )
 
@@ -170,190 +170,21 @@ func (s *UsersService) NewUsersServiceRouter(db *driver.DB) *mux.Router {
 	r := mux.NewRouter()
 
 	r.HandleFunc(usersAPIBaseRoute, cors.SendPreflightHeaders(s.getUsersEndpointOptions(), nil)).Methods(http.MethodOptions)
-	// swagger:operation POST /users/login users authUser
-	//
-	// Log a user in and return a JWT.
-	//
-	// ---
-	// parameters:
-	// - name: user
-	//   in: body
-	//   description: Credentials of the user to verify.
-	//   required: true
-	//   "$ref": "#/definitions/user"
-	// responses:
-	//   '200':
-	//     description: Successfully logged in.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '400':
-	//     description: Invalid request.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '401':
-	//     description: Not authorized.
-	//   '405':
-	//     description: HTTP method not allowed.
-	//   '413':
-	//     description: Request body too large.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '500':
-	//     description: Internal server error.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(usersLoginAPIRoute, s.getLoginAPIHandler()).Methods(s.getLoginAPIOptions().AllowedMethods...)
-	// swagger:operation POST /users/register users createUser
-	//
-	// Create a new user.
-	//
-	// ---
-	// parameters:
-	// - name: user
-	//   in: body
-	//   description: New user to create. Id, CreatedAt, DeletedAt, UpdatedAt fields will be ignored.
-	//   required: true
-	//   "$ref": "#/definitions/user"
-	// responses:
-	//   '200':
-	//     description: Successfully created a user. Id of the newly created user is not returned.
-	//   '400':
-	//     description: Invalid request.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '405':
-	//     description: HTTP method not allowed.
-	//   '413':
-	//     description: Request body too large.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '500':
-	//     description: Internal server error.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(usersCreateAPIRoute, s.getCreateAPIHandler()).Methods(s.getCreateAPIOptions().AllowedMethods...)
-	// swagger:operation GET /users users getUser
-	//
-	// Get a single user by ID, or a paginated array of all users.
-	//
-	// ---
-	// parameters:
-	// - name: id
-	//   in: query
-	//   description: id of user to retrieve.
-	//   required: false
-	//   schema:
-	//     type: int
-	// security:
-	// - bearer: []
-	// responses:
-	//   '200':
-	//     description: Successfully retrieved a user.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(usersReadAPIRoute, s.getReadAPIHandler()).Methods(s.getReadAPIOptions().AllowedMethods...)
-	// swagger:operation PUT /users users updateUser
-	//
-	// Update an existing uuser.
-	//
-	// ---
-	// parameters:
-	// - name: user
-	//   in: body
-	//   description: user fields to update. CreatedAt, DeletedAt, UpdatedAt fields will be ignored.
-	//   required: true
-	//   schema:
-	//     $ref: "#/definitions/user"
-	// security:
-	// - bearer: []
-	// responses:
-	//   '200':
-	//     description: Successfully updated an existing user.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '400':
-	//     description: Invalid request.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '401':
-	//     description: Not authorized.
-	//   '403':
-	//     description: No authorization header provided.
-	//   '405':
-	//     description: HTTP method not allowed.
-	//   '413':
-	//     description: Request body too large.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '500':
-	//     description: Internal server error.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(usersUpdateAPIRoute, s.getUpdateAPIHandler()).Methods(s.getUpdateAPIOptions().AllowedMethods...)
-	// swagger:operation DELETE /users users deleteUser
-	//
-	// Delete an existing user.
-	//
-	// ---
-	// parameters:
-	// - name: id
-	//   in: query
-	//   description: id of user to delete.
-	//   required: true
-	//   schema:
-	//     type: int
-	// security:
-	// - bearer: []
-	// responses:
-	//   '204':
-	//     description: Successfully deleted an existing user.
-	//   '400':
-	//     description: Invalid request.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '401':
-	//     description: Not authorized.
-	//   '403':
-	//     description: No authorization header provided.
-	//   '405':
-	//     description: HTTP method not allowed.
-	//   '413':
-	//     description: Request body too large.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '500':
-	//     description: Internal server error.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(usersDeleteAPIRoute, s.getDeleteAPIHandler()).Methods(s.getDeleteAPIOptions().AllowedMethods...)
-	// swagger:operation GET /users/password-format users getPasswordFormat
-	//
-	// Returns an array of strings where each item is a requirement for a valid password.
-	//
-	// ---
-	// responses:
-	//   '200':
-	//     description: The password format message was returned successfully.
 	r.HandleFunc(usersPasswordFormatAPIRoute, s.getPasswordFormatAPIHandler()).Methods(s.getPasswordFormatAPIOptions().AllowedMethods...)
-	// swagger:operation GET /users/list-roles users getRolesList
-	//
-	// Returns an array of strings where each item is a valid role for a user.
-	//
-	// ---
-	// responses:
-	//   '200':
-	//     description: The roles list was returned successfully.
 	r.HandleFunc(usersListRolesAPIRoute, s.getListRolesAPIHandler()).Methods(s.getListRolesAPIOptions().AllowedMethods...)
-	// swagger:operation GET /users/page-max-records-limit users getPageMaxRecordsLimit
-	//
-	// Returns an integer that is the maximum number of records that can be returned in one page.
-	//
-	// ---
-	// responses:
-	//   '200':
-	//     description: The page max records limit was returned successfully.
 	r.HandleFunc(usersPageMaxRecordLimitAPIRoute, s.getPageMaxRecordLimitAPIHandler()).Methods(s.getPageMaxRecordLimitAPIOptions().AllowedMethods...)
-	// swagger:operation GET /users/health users checkHealth
-	//
-	// Checks the health of the service and sends a response indicating if the health check passed.
-	//
-	// ---
-	// responses:
-	//   '200':
-	//     description: The health check was completed.
-	//     "$ref": "#/responses/healthCheckResponse"
 	r.HandleFunc(usersHealthAPIRoute, s.getHealthCheckAPIHandler()).Methods(s.getHealthCheckAPIOptions().AllowedMethods...)
 
 	return r
 }
 
 // SetupUsersServiceDB checks that the database schema is ready for the authentication service.
-// If init is true, will create the tables if they do not already exist.
+// The init argument is retained for compatibility; runtime startup never changes the schema.
 func SetupUsersServiceDB(db *driver.DB, init bool) error {
 	log.Info("Setting up the users service database...")
 	err := pgdriver.SetupTables(db, &models.User{}, init)
@@ -365,21 +196,7 @@ func SetupUsersServiceDB(db *driver.DB, init bool) error {
 	return nil
 }
 
-// CheckHealth checks the health of the authentication service and writes a response in JSON to the user.
+// CheckHealth reports database readiness.
 func (s *UsersService) CheckHealth(w http.ResponseWriter, r *http.Request) {
-	var err error
-	log.Info("Checking users service health...")
-	db, err := s.DB.Postgres.DB()
-	if err != nil {
-		log.Error("health check failed: Error getting SQLDB from gorm DB: " + err.Error())
-		json.WriteResponse(w, http.StatusOK, map[string]bool{"ok": false})
-		return
-	}
-	if err = db.Ping(); err != nil {
-		log.Error("health check failed: error pinging the database: " + err.Error())
-		json.WriteResponse(w, http.StatusOK, map[string]bool{"ok": false})
-		return
-	}
-	log.Info("health check passed")
-	json.WriteResponse(w, http.StatusOK, map[string]bool{"ok": true})
+	checkHealth(s.DB, w, r)
 }

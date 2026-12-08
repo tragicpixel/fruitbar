@@ -1,146 +1,180 @@
-// Package user provides implementations of a user account repository.
+// Package user provides the Postgres user repository.
 package user
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/tragicpixel/fruitbar/pkg/models"
 	"github.com/tragicpixel/fruitbar/pkg/repository"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-// TODO: Remove context
+var (
+	ErrUsernameExists = errors.New("a user with that name already exists")
+	ErrUserHasOrders  = errors.New("cannot delete a user who owns orders")
+)
 
-// PostgresUserRepo represents an implementation of a user account repository using postgres.
-type PostgresUserRepo struct {
-	DB *gorm.DB
-}
+type PostgresUserRepo struct{ DB *gorm.DB }
 
-// NewPostgresUserRepo creates a new postgres user account repository.
-func NewPostgresUserRepo(db *gorm.DB) repository.User {
-	return &PostgresUserRepo{
-		DB: db,
-	}
-}
+func NewPostgresUserRepo(db *gorm.DB) repository.User { return &PostgresUserRepo{DB: db} }
 
-func (r *PostgresUserRepo) Count(seek *repository.PageSeekOptions) (count int64, err error) {
-	var result *gorm.DB
+func userQuery(db *gorm.DB, seek *repository.PageSeekOptions) (*gorm.DB, error) {
+	query := db.Model(&models.User{})
 	switch seek.Direction {
 	case repository.SeekDirectionBefore:
-		result = r.DB.Model(&models.User{}).Where("ID < ?", seek.StartId).Count(&count)
+		query = query.Where("id < ?", seek.StartId)
 	case repository.SeekDirectionAfter:
-		result = r.DB.Model(&models.User{}).Where("ID > ?", seek.StartId).Count(&count)
+		query = query.Where("id > ?", seek.StartId)
 	case repository.SeekDirectionNone:
-		result = r.DB.Model(&models.User{}).Count(&count)
-	default:
-		return -1, errors.New("invalid seek direction")
-	}
-	if result.Error != nil {
-		return -1, result.Error
-	}
-	return count, nil
-}
-
-func (r *PostgresUserRepo) Fetch(seek *repository.PageSeekOptions) (users []*models.User, err error) {
-	var result *gorm.DB
-	switch seek.Direction {
-	case repository.SeekDirectionBefore:
-		result = r.DB.Limit(seek.RecordLimit).Where("ID < ?", seek.StartId).Find(&users)
-	case repository.SeekDirectionAfter:
-		result = r.DB.Limit(seek.RecordLimit).Where("ID > ?", seek.StartId).Find(&users)
-	case repository.SeekDirectionNone:
-		result = r.DB.Limit(seek.RecordLimit).Find(&users)
 	default:
 		return nil, errors.New("invalid seek direction")
 	}
-	if result.Error != nil {
-		return nil, result.Error
+	return query, nil
+}
+
+func (r *PostgresUserRepo) Count(seek *repository.PageSeekOptions) (int64, error) {
+	query, err := userQuery(r.DB, seek)
+	if err != nil {
+		return 0, err
+	}
+	var count int64
+	err = query.Count(&count).Error
+	return count, err
+}
+
+func (r *PostgresUserRepo) Fetch(seek *repository.PageSeekOptions) ([]*models.User, error) {
+	query, err := userQuery(r.DB, seek)
+	if err != nil {
+		return nil, err
+	}
+	users := make([]*models.User, 0)
+	order := "id ASC"
+	if seek.Direction == repository.SeekDirectionBefore {
+		order = "id DESC"
+	}
+	if err := query.Order(order).Limit(seek.RecordLimit).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	if seek.Direction == repository.SeekDirectionBefore {
+		for i, j := 0, len(users)-1; i < j; i, j = i+1, j-1 {
+			users[i], users[j] = users[j], users[i]
+		}
 	}
 	return users, nil
 }
 
 func (r *PostgresUserRepo) Exists(id uint) (bool, error) {
-	var exists bool
-	result := r.DB.Model(models.User{}).Select("COUNT(*) > 0").Where("ID = ?", id).Find(&exists)
-	if result.Error != nil {
-		return false, result.Error
-	}
-	return exists, nil
+	var count int64
+	err := r.DB.Model(&models.User{}).Where("id = ?", id).Count(&count).Error
+	return count > 0, err
 }
 
 func (r *PostgresUserRepo) GetByID(id uint) (*models.User, error) {
 	var user models.User
-	result := r.DB.First(&user, id)
-	if result.Error != nil {
-		return nil, result.Error
+	if err := r.DB.First(&user, id).Error; err != nil {
+		return nil, err
 	}
 	return &user, nil
 }
 
-func (r *PostgresUserRepo) GetByUsername(uname string) (*models.User, error) {
+func (r *PostgresUserRepo) GetByUsername(name string) (*models.User, error) {
 	var user models.User
-	result := r.DB.Limit(1).Where("name = ?", uname).First(&user)
-	if result.Error != nil {
-		return nil, result.Error
+	if err := r.DB.Where("name = ?", name).First(&user).Error; err != nil {
+		return nil, err
 	}
 	return &user, nil
+}
+
+func userWriteError(err error) error {
+	var pgError interface{ SQLState() string }
+	if errors.As(err, &pgError) {
+		switch pgError.SQLState() {
+		case "23505":
+			return ErrUsernameExists
+		case "23503":
+			return ErrUserHasOrders
+		}
+	}
+	return err
 }
 
 func (r *PostgresUserRepo) Create(u *models.User) (uint, error) {
-	result := r.DB.Create(&u)
-	if result.Error != nil {
-		return 0, result.Error
+	if err := r.DB.Create(u).Error; err != nil {
+		return 0, userWriteError(err)
 	}
 	return u.ID, nil
 }
 
 func (r *PostgresUserRepo) Update(u *models.User, fields []string) (*models.User, error) {
-	_, err := r.GetByID(u.ID)
+	if u.ID == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if len(fields) == 0 {
+		fields = []string{"name", "password", "role"}
+	}
+	updates := make(map[string]interface{}, len(fields))
+	for _, field := range fields {
+		switch field {
+		case "name":
+			updates["name"] = u.Name
+		case "role":
+			updates["role"] = u.Role
+		case "password":
+			// A blank password means retain the existing hash, including partial updates.
+			if u.Password != "" {
+				updates["password"] = u.Password
+			}
+		default:
+			return nil, fmt.Errorf("field name is invalid: %s", field)
+		}
+	}
+	var updated models.User
+	err := r.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&updated, u.ID).Error; err != nil {
+			return err
+		}
+		if len(updates) > 0 {
+			if err := tx.Model(&updated).Updates(updates).Error; err != nil {
+				return userWriteError(err)
+			}
+		}
+		return tx.First(&updated, u.ID).Error
+	})
 	if err != nil {
 		return nil, err
 	}
-	if len(fields) > 0 { // Partial update
-		result := r.DB.Model(u).Select(fields).Updates(u)
-		if result.Error != nil {
-			return nil, err
-		}
-	} else { // Full update
-		result := r.DB.Model(u).Updates(u)
-		if result.Error != nil {
-			return nil, err
-		}
-	}
-	updated, err := r.GetByID(u.ID) // TODO: fix, doesn't return the updated product??
-	if err != nil {
-		return nil, err
-	}
-	return updated, nil
+	return &updated, nil
 }
 
 func (r *PostgresUserRepo) Delete(id uint) error {
-	// swap between these two based on some flag, set the flag in the deployment, so you can have different options for dev/test/prod builds
-	//result := r.DB.Delete(&models.User{}, id) // soft delete
-	result := r.DB.Unscoped().Delete(&models.User{}, id) // hard delete
-	if result.Error != nil {
-		return result.Error
-	}
-	return nil
+	return r.DB.Transaction(func(tx *gorm.DB) error {
+		var user models.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, id).Error; err != nil {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&models.Order{}).Where("owner_id = ?", id).Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return ErrUserHasOrders
+		}
+		return userWriteError(tx.Unscoped().Delete(&user).Error)
+	})
 }
 
-func (r *PostgresUserRepo) HashPassword(u *models.User, pass string) error {
-	bytes, err := bcrypt.GenerateFromPassword([]byte(pass), 14)
+func (r *PostgresUserRepo) HashPassword(u *models.User, password string) error {
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return err
 	}
-	u.Password = string(bytes)
+	u.Password = string(hash)
 	return nil
 }
 
-func (r *PostgresUserRepo) CheckPassword(u *models.User, rawPass string) error {
-	err := bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(rawPass))
-	if err != nil {
-		return err
-	}
-	return nil
+func (r *PostgresUserRepo) CheckPassword(u *models.User, password string) error {
+	return bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(password))
 }

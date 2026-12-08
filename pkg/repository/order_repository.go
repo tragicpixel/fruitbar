@@ -17,7 +17,7 @@ type Order interface {
 	// Create creates a new order and returns the ID of the newly created product.
 	Create(u *models.Order) (orderId uint, itemIds []uint, err error)
 	// Update updates an existing order in the repository. Returns the updated order.
-	Update(u *models.Order, fields []string) (*models.Order, error)
+	Update(u *models.Order, fields []string, ownerID ...uint) (*models.Order, error)
 	// Delete removes an order with the supplied id from the repository.
-	Delete(id uint) error
+	Delete(id uint, ownerID ...uint) error
 }

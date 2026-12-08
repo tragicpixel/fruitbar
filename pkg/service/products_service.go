@@ -7,7 +7,7 @@ import (
 	"github.com/tragicpixel/fruitbar/pkg/models"
 	"github.com/tragicpixel/fruitbar/pkg/models/roles"
 	"github.com/tragicpixel/fruitbar/pkg/utils/cors"
-	"github.com/tragicpixel/fruitbar/pkg/utils/json"
+
 	"github.com/tragicpixel/fruitbar/pkg/utils/log"
 
 	"errors"
@@ -139,172 +139,23 @@ func (s *ProductsService) NewProductsServiceRouter(db *driver.DB) *mux.Router {
 	r := mux.NewRouter()
 
 	r.HandleFunc(productsAPIBaseRoute, cors.SendPreflightHeaders(s.getProductsEndpointOptions(), nil)).Methods(http.MethodOptions)
-	// swagger:operation POST /products products createProduct
-	//
-	// Create a new product.
-	//
-	// ---
-	// parameters:
-	// - name: product
-	//   in: body
-	//   description: New product to create. Id, CreatedAt, DeletedAt, UpdatedAt fields will be ignored.
-	//   required: true
-	//   "$ref": "#/definitions/product"
-	// security:
-	// - bearer: []
-	// responses:
-	//   '201':
-	//     description: Successfully created a product.
-	//     "$ref": "#/responses/jsonResponse"
-	//     examples:
-	//       application/json: { "ok": 2 }
-	//   '400':
-	//     description: Invalid request.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '401':
-	//     description: Not authorized.
-	//   '403':
-	//     description: No authorization header provided.
-	//   '405':
-	//     description: HTTP method not allowed.
-	//   '413':
-	//     description: Request body too large.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '500':
-	//     description: Internal server error.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(productsCreateAPIRoute, s.getCreateAPIHandler()).Methods(s.getCreateAPIOptions().AllowedMethods...)
-	// swagger:operation GET /products products getProduct
-	//
-	// Get a product by ID, or a paginated listing of all products.
-	//
-	// ---
-	// parameters:
-	// - name: id
-	//   in: query
-	//   description: id of product to retrieve.
-	//   required: false
-	//   schema:
-	//     type: int
-	// security:
-	// - bearer: []
-	// responses:
-	//   '200':
-	//     description: Successfully retrieved a product.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(productsReadAPIRoute, s.getReadAPIHandler()).Methods(s.getReadAPIOptions().AllowedMethods...)
-	// swagger:operation PUT /products products updateProduct
-	//
-	// Update an existing product.
-	//
-	// ---
-	// parameters:
-	// - name: product
-	//   in: body
-	//   description: Product fields to update. CreatedAt, DeletedAt, UpdatedAt fields will be ignored.
-	//   required: true
-	//   schema:
-	//     $ref: "#/definitions/product"
-	// security:
-	// - bearer: []
-	// responses:
-	//   '200':
-	//     description: Successfully updated an existing product.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '400':
-	//     description: Invalid request.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '401':
-	//     description: Not authorized.
-	//   '403':
-	//     description: No authorization header provided.
-	//   '405':
-	//     description: HTTP method not allowed.
-	//   '413':
-	//     description: Request body too large.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '500':
-	//     description: Internal server error.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(productsUpdateAPIRoute, s.getUpdateAPIHandler()).Methods(s.getUpdateAPIOptions().AllowedMethods...)
-	// swagger:operation DELETE /products products deleteProduct
-	//
-	// Delete an existing product.
-	//
-	// ---
-	// parameters:
-	// - name: id
-	//   in: query
-	//   description: id of product to delete.
-	//   required: true
-	//   schema:
-	//     type: int
-	// security:
-	// - bearer: []
-	// responses:
-	//   '204':
-	//     description: Successfully deleted an existing product.
-	//   '400':
-	//     description: Invalid request.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '401':
-	//     description: Not authorized.
-	//   '403':
-	//     description: No authorization header provided.
-	//   '405':
-	//     description: HTTP method not allowed.
-	//   '413':
-	//     description: Request body too large.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '500':
-	//     description: Internal server error.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(productsDeleteAPIRoute, s.getDeleteAPIHandler()).Methods(s.getDeleteAPIOptions().AllowedMethods...)
-	// swagger:operation GET /products/page-max-record-limit products getPageMaxRecordLimit
-	//
-	// Returns an integer that is the maximum number of records that can be returned in one page.
-	//
-	// ---
-	// responses:
-	//   '200':
-	//     description: The page max records limit was returned successfully.
 	r.HandleFunc(productsPageMaxRecordLimitAPIRoute, s.getPageMaxRecordLimitAPIHandler()).Methods(s.getPageMaxRecordLimitAPIOptions().AllowedMethods...)
-	// swagger:operation GET /products/health products checkHealth
-	//
-	// Checks the health of the service.
-	//
-	// ---
-	// responses:
-	//   '200':
-	//     description: The health check was completed.
-	//     "$ref": "#/responses/healthCheckResponse"
 	r.HandleFunc(productsHealthAPIRoute, s.getHealthCheckAPIHandler()).Methods(s.getHealthCheckAPIOptions().AllowedMethods...)
 
 	return r
 }
 
-// CheckHealth checks the health of the product listing service and writes a response in JSON to the user.
-// Always returns HTTP Status OK, even if the health check fails.
+// CheckHealth reports database readiness.
 func (s *ProductsService) CheckHealth(w http.ResponseWriter, r *http.Request) {
-	var err error
-	log.Info("Checking products service health...")
-	db, err := s.DB.Postgres.DB()
-	if err != nil {
-		log.Error("products service health check failed: Error getting SQLDB from gorm DB: " + err.Error())
-		json.WriteResponse(w, http.StatusOK, map[string]bool{"ok": false})
-	} else {
-		if err = db.Ping(); err != nil {
-			log.Error("products service health check failed: error pinging the database: " + err.Error())
-			json.WriteResponse(w, http.StatusOK, map[string]bool{"ok": false})
-		} else {
-			log.Info("products service health check passed")
-			json.WriteResponse(w, http.StatusOK, map[string]bool{"ok": true})
-		}
-	}
+	checkHealth(s.DB, w, r)
 }
 
 // SetupOrdersServiceDB checks that the database schema is ready for the authentication service.
-// If init is true, will create the tables if they do not already exist.
+// The init argument is retained for compatibility; runtime startup never changes the schema.
 func setupProductsServiceDB(db *driver.DB, init bool) error {
 	log.Info("Setting up the products service database...")
 	err := pgdriver.SetupTables(db, &models.Product{}, init)

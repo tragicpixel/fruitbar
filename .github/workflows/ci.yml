@@ -1,0 +1,52 @@
+name: Verify CRUD demo
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: fruitbar_test
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: fruitbar_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U fruitbar_test -d fruitbar_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      FRUITBAR_TEST_DATABASE_URL: postgres://fruitbar_test:test-only-password@localhost:5432/fruitbar_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.x'
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: fruitbar-ui/package-lock.json
+      - run: go vet -mod=mod ./...
+      - run: go test -mod=mod -race -cover ./...
+      - run: npm ci
+        working-directory: fruitbar-ui
+      - run: npm test
+        working-directory: fruitbar-ui
+      - run: npm run build
+        working-directory: fruitbar-ui
+      - name: Build and start a fresh demo
+        run: |
+          node scripts/setup-env.mjs
+          docker compose up --build -d --wait --wait-timeout 180
+          curl --fail http://localhost:3000/
+          curl --fail http://localhost:3000/api/orders/health
+          curl --fail http://localhost:3000/api/users/health
+          curl --fail http://localhost:3000/api/products/health
+      - name: Container logs
+        if: failure()
+        run: docker compose logs
+      - name: Stop demo
+        if: always()
+        run: docker compose down

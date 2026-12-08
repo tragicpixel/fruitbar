@@ -26,7 +26,9 @@ const (
 )
 
 func SetupLogger(conf LoggerConfig) error {
-	getLogger().Level = logrus.Level(conf.Level)
+	setupLock.Lock()
+	defer setupLock.Unlock()
+	getLogger().SetLevel(logrus.Level(conf.Level))
 
 	switch conf.Format {
 	case TextFormat:
@@ -37,26 +39,34 @@ func SetupLogger(conf LoggerConfig) error {
 		return fmt.Errorf("invalid log format")
 	}
 
-	if conf.ReportCaller {
-		getLogger().SetReportCaller(true) // NOTE: This will cause noticeable overhead
-	}
+	getLogger().SetReportCaller(conf.ReportCaller)
 
 	var writers []io.Writer
+	var files []*os.File
 	if conf.WriteToStdOut {
 		writers = append(writers, os.Stdout)
 	}
 	if len(conf.OutputFiles) != 0 {
 		for _, path := range conf.OutputFiles {
-			file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0666)
+			file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
 			if err != nil {
+				for _, opened := range files {
+					opened.Close()
+				}
 				return fmt.Errorf("could not open log file '%s': %s", path, err.Error())
 			}
+			files = append(files, file)
 			writers = append(writers, file)
 		}
 	}
 	if len(writers) == 0 {
 		return errors.New("there must be at least one output for logging")
 	}
+	getLogger().SetOutput(io.MultiWriter(writers...))
+	for _, file := range outputFiles {
+		file.Close()
+	}
+	outputFiles = files
 	return nil
 }
 
@@ -105,6 +115,8 @@ func Fatal(args ...interface{}) {
 }
 
 var lock sync.Mutex
+var setupLock sync.Mutex
+var outputFiles []*os.File
 var logger *logrus.Logger
 
 func getLogger() *logrus.Logger {

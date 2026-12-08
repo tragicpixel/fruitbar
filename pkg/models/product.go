@@ -3,18 +3,19 @@ package models
 import (
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
 )
 
-// swagger:model product
 // Product represents a product that can be purchased in individual units and added as items to an order.
 type Product struct {
 	gorm.Model
 	// Name of the product.
 	Name string `json:"name"`
-	// The single rune used to represent the product. (if applicable) TODO: use rune type??
+	// Optional display symbol; emoji may contain multiple Unicode code points.
 	Symbol string `json:"symbol"`
 	// Price of the product, in dollars.
 	Price float64 `json:"price"`
@@ -45,7 +46,6 @@ func (p *Product) IsValid() error {
 
 func (p *Product) PartialUpdateIsValid(selectedFields []string) error {
 	var err error
-	// TODO: Use code generation tools to extract the names of the json annotations and use them here
 	for _, field := range selectedFields {
 		switch field {
 		case "name":
@@ -67,30 +67,24 @@ func (p *Product) PartialUpdateIsValid(selectedFields []string) error {
 }
 
 func (p *Product) nameIsValid() error {
-	if len(p.Name) < 1 {
-		return errors.New("name must be at least 1 character")
+	if len(strings.TrimSpace(p.Name)) < 1 || len(p.Name) > 100 {
+		return errors.New("name must contain 1 to 100 characters")
 	}
 	return nil
 }
 
 func (p *Product) symbolIsValid() error {
-	errMsg := "symbol must be exactly 1 rune"
-	length := utf8.RuneCountInString(p.Symbol)
-	if length > 1 {
-		return errors.New(errMsg)
-	} else if length < 1 {
-		return errors.New(errMsg)
-	} else {
-		return nil
+	if !utf8.ValidString(p.Symbol) || utf8.RuneCountInString(p.Symbol) > 16 {
+		return errors.New("symbol must contain at most 16 Unicode code points")
 	}
+	return nil
 }
 
 func (p *Product) priceIsValid() error {
-	if p.Price <= 0 {
-		return fmt.Errorf("price must be greater than zero, got %.2f", p.Price)
-	} else {
-		return nil
+	if math.IsNaN(p.Price) || math.IsInf(p.Price, 0) || p.Price <= 0 || p.Price > 1000000 || math.Abs(p.Price*100-math.Round(p.Price*100)) > 0.000001 {
+		return errors.New("price must be between 0.01 and 1000000.00 with at most two decimal places")
 	}
+	return nil
 }
 
 func (p *Product) numInStockIsValid() error {

@@ -2,33 +2,22 @@
 package main
 
 import (
-	"fmt"
-	"net/http"
-	"os"
-
-	pgdriver "github.com/tragicpixel/fruitbar/pkg/driver/postgres"
 	"github.com/tragicpixel/fruitbar/pkg/service"
-
-	"github.com/sirupsen/logrus"
+	"github.com/tragicpixel/fruitbar/pkg/utils/log"
 )
 
 func main() {
-	logrus.SetFormatter(&logrus.JSONFormatter{})
-
-	// Unless you set these on your local machine, the service won't be able to run...but you should be running it in docker.
-	connection := pgdriver.PostgresConnectionConfig{
-		Host:     os.Getenv("FRUITBAR_DATABASE_SERVICE_NAME"),
-		Port:     "5423",
-		Database: "fruitbar",
-		Username: "postgres",
-		Password: "fruitbar",
-	}
-
-	FruitbarUsersService, err := service.NewUsersService(8001, &connection)
+	connection, err := service.StartupConfig()
 	if err != nil {
-		logrus.Error("failed to create the users service:" + err.Error())
-		panic("failed to create the users service:" + err.Error())
+		log.Fatal(err)
+		return
 	}
-	logrus.Info("Server listening at port ", FruitbarUsersService.Port)
-	logrus.Fatal(http.ListenAndServe(fmt.Sprintf(":%d", FruitbarUsersService.Port), FruitbarUsersService.Router))
+	api, err := service.NewUsersService(&service.UsersServiceConfig{DatabaseConnection: connection, Port: 8001})
+	if err != nil {
+		log.Fatal(err)
+		return
+	}
+	if err := service.Serve(api.Port, api.Router); err != nil {
+		log.Fatal(err)
+	}
 }

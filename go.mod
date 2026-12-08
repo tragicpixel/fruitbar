@@ -1,19 +1,24 @@
 module github.com/tragicpixel/fruitbar
 
-go 1.16
+go 1.26.0
 
 require (
-	github.com/dgrijalva/jwt-go v3.2.0+incompatible
-	github.com/golang/gddo v0.0.0-20210115222349-20d68f94ee1f
-	github.com/google/go-cmp v0.5.6 // indirect
-	github.com/gorilla/mux v1.8.0
-	github.com/pkg/errors v0.9.1 // indirect
-	github.com/sirupsen/logrus v1.8.1
-	go.uber.org/zap v1.19.1
-	golang.org/x/crypto v0.0.0-20210921155107-089bfa567519
-	golang.org/x/sys v0.0.0-20211209171907-798191bca915 // indirect
-	gopkg.in/yaml.v2 v2.4.0 // indirect
-	gorm.io/driver/postgres v1.2.2
-	gorm.io/gorm v1.22.3
-	moul.io/zapgorm2 v1.1.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
+	github.com/gorilla/mux v1.8.1
+	github.com/sirupsen/logrus v1.10.2
+	golang.org/x/crypto v0.60.0
+	gorm.io/driver/postgres v1.6.3
+	gorm.io/gorm v1.31.2
+)
+
+require (
+	github.com/jackc/pgpassfile v1.0.0 // indirect
+	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
+	github.com/jackc/pgx/v5 v5.10.0 // indirect
+	github.com/jackc/puddle/v2 v2.2.2 // indirect
+	github.com/jinzhu/inflection v1.0.0 // indirect
+	github.com/jinzhu/now v1.1.5 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 )

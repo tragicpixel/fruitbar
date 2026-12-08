@@ -11,8 +11,7 @@ import (
 
 // Enable writes an Access-Control-Allow-Origin header with the given url to the supplied http response writer, enabling CORS for that url.
 func Enable(w *http.ResponseWriter, url string) {
-	// TODO: needs to check the URL against the list of allowed urls and determine if it matches one of the allowed ones, then send it back
-	// this is the recommended way to do it
+	// This demo allows one configured UI origin; production UI requests use a same-origin proxy.
 	(*w).Header().Set("Access-Control-Allow-Origin", url)
 }
 
@@ -26,7 +25,7 @@ func SetPreflightHeaders(w *http.ResponseWriter, allowedMethods []string) {
 
 type Options struct {
 	// URL that is allowed to make CORS requests
-	AllowedURL string // TODO: Change this to accept multiple URLs
+	AllowedURL string
 	// Name of the calling API
 	APIName string
 	// Allowed HTTP methods to send back for this API
@@ -36,7 +35,7 @@ type Options struct {
 // SendPreflightHeaders sends the preflight headers for CORS requests.
 func SendPreflightHeaders(opts Options, next http.HandlerFunc) http.HandlerFunc {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		Enable(&w, opts.AllowedURL) // ?? is this the right way to do this (use array?)
+		Enable(&w, opts.AllowedURL)
 		SetPreflightHeaders(&w, opts.AllowedMethods)
 		if r.Method == http.MethodOptions {
 			log.Info(fmt.Sprintf("%s API: Sent response to CORS preflight request from %s", opts.APIName, r.RemoteAddr))

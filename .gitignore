@@ -4,3 +4,6 @@
 vendor/
 godoc.html
 swagger-*.json
+.env
+.tmp/
+coverage.out

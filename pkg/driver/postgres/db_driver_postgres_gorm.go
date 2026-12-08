@@ -1,67 +1,69 @@
 package postgres
 
 import (
-	"errors"
 	"fmt"
+	"net/url"
+	"time"
 
 	"github.com/tragicpixel/fruitbar/pkg/driver"
-	"github.com/tragicpixel/fruitbar/pkg/utils/log"
-	"go.uber.org/zap"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"moul.io/zapgorm2"
+	"gorm.io/gorm/logger"
 )
 
-// OpenConnection attempts to open a connection to a postgres database using gorm and returns a driver with a valid postgres connection.
-func OpenConnection(connectionConfig *PostgresConnectionConfig) (*driver.DB, error) {
-	zaplogger := zapgorm2.New(zap.L())
-	dbinfo := fmt.Sprintf("host=%s user=%s password=%s dbname=%s sslmode=disable",
-		connectionConfig.Host, connectionConfig.Username, connectionConfig.Password, connectionConfig.Database,
-	)
-	log.Info("Opening connection to database: " + dbinfo) // may not want to include user credentials in the log file
-	conn, err := gorm.Open(postgres.Open(dbinfo), &gorm.Config{Logger: zaplogger})
-	if err != nil {
-		log.Error("Error opening database connection: " + err.Error())
-		return nil, err
+// ConnectionURL escapes credentials and includes the configured host and port.
+func ConnectionURL(config *PostgresConnectionConfig) string {
+	u := url.URL{Scheme: "postgres", Host: config.Host + ":" + config.Port, Path: config.Database, User: url.UserPassword(config.Username, config.Password)}
+	q := u.Query()
+	sslMode := config.SSLMode
+	if sslMode == "" {
+		sslMode = "disable"
 	}
-	log.Info("Successfully opened connection to the database.")
-	db := driver.DB{Postgres: conn}
-	return &db, nil
+	q.Set("sslmode", sslMode)
+	q.Set("connect_timeout", "3")
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
-// SetupTables checks that the postgres database for the given database driver contains a table matching the schema gorm would create for that object.
-// Optionally, it can initialize the matching table if it is missing from the database or structured incorrectly based on the current model.
-func SetupTables(db *driver.DB, object interface{}, init bool) error {
-	stmt := &gorm.Statement{DB: db.Postgres}
-	err := stmt.Parse(object)
-	if err != nil {
-		msg := fmt.Sprintf("Failed to parse object %+v: %s", object, err.Error())
-		log.Error(msg)
-		return errors.New(msg)
+// OpenConnection waits briefly for local database readiness without logging credentials.
+func OpenConnection(config *PostgresConnectionConfig) (*driver.DB, error) {
+	if config == nil {
+		return nil, fmt.Errorf("database configuration is required")
 	}
-	tableName := stmt.Schema.Table
-	if !db.Postgres.Migrator().HasTable(object) { // This will also pick up on if the schema in the DB does not match gorm's data model (based on the code)
-		log.Info("Table not found: " + tableName)
-		if init {
-			// If the table exists, but not for the parsed object, this means the schema has changed, so drop the table.
-			// In a real production application, you probably wouldn't want to do this and instead just fail outright, or perform some kind of data migration instead.
-			err := db.Postgres.Migrator().DropTable(object)
-			if err != nil {
-				msg := fmt.Sprintf("Failed to drop table %s: %s", tableName, err.Error())
-				log.Error(msg)
-				return errors.New(msg)
+	var conn *gorm.DB
+	var err error
+	for attempt := 0; attempt < 5; attempt++ {
+		conn, err = gorm.Open(postgres.Open(ConnectionURL(config)), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+		if err == nil {
+			sqlDB, dbErr := conn.DB()
+			if dbErr != nil {
+				return nil, dbErr
 			}
-			err = db.Postgres.Migrator().CreateTable(object)
-			if err != nil {
-				msg := fmt.Sprintf("Failed to create table %s: %s", tableName, err.Error())
-				log.Error(msg)
-				return errors.New(msg)
-			}
-			log.Info("Created table: " + tableName)
-		} else {
-			msg := "Couldn't find table " + tableName
-			log.Error(msg)
-			return errors.New(msg)
+			sqlDB.SetMaxOpenConns(10)
+			sqlDB.SetMaxIdleConns(5)
+			sqlDB.SetConnMaxLifetime(30 * time.Minute)
+			return &driver.DB{Postgres: conn}, nil
+		}
+		if attempt < 4 {
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
+	return nil, fmt.Errorf("database connection failed: %w", err)
+}
+
+// SetupTables checks schema presence. Runtime services never drop or recreate tables.
+// Apply database/create_and_init.sql explicitly when creating a new demo database.
+func SetupTables(db *driver.DB, object interface{}, init bool) error {
+	if !db.Postgres.Migrator().HasTable(object) {
+		return fmt.Errorf("database schema is missing; initialize a fresh database with database/create_and_init.sql")
+	}
+	statement := &gorm.Statement{DB: db.Postgres}
+	if err := statement.Parse(object); err != nil {
+		return err
+	}
+	for _, column := range statement.Schema.DBNames {
+		if !db.Postgres.Migrator().HasColumn(object, column) {
+			return fmt.Errorf("database schema is outdated: %s.%s is missing; use a fresh demo database", statement.Schema.Table, column)
 		}
 	}
 	return nil

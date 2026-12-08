@@ -2,135 +2,116 @@ package item
 
 import (
 	"errors"
-
+	"fmt"
 	"github.com/tragicpixel/fruitbar/pkg/models"
 	"github.com/tragicpixel/fruitbar/pkg/repository"
 	"gorm.io/gorm"
+	"sort"
 )
 
-// PostgresProductRepo represents an implementation of a Product repository using postgres.
-type PostgresItemRepo struct {
-	DB *gorm.DB
-}
+type PostgresItemRepo struct{ DB *gorm.DB }
 
-// NewPostgresProductRepo creates a new postgres product repository.
-func NewPostgresItemRepo(db *gorm.DB) repository.Item {
-	return &PostgresItemRepo{
-		DB: db,
-	}
-}
-
-func (r *PostgresItemRepo) Count(seek *repository.PageSeekOptions) (count int64, err error) {
-	var result *gorm.DB
-	switch seek.Direction {
+func NewPostgresItemRepo(db *gorm.DB) repository.Item { return &PostgresItemRepo{DB: db} }
+func seekQuery(db *gorm.DB, s *repository.PageSeekOptions) (*gorm.DB, error) {
+	switch s.Direction {
 	case repository.SeekDirectionBefore:
-		result = r.DB.Model(&models.Item{}).Where("ID < ?", seek.StartId).Count(&count)
+		return db.Where("id < ?", s.StartId), nil
 	case repository.SeekDirectionAfter:
-		result = r.DB.Model(&models.Item{}).Where("ID > ?", seek.StartId).Count(&count)
+		return db.Where("id > ?", s.StartId), nil
 	case repository.SeekDirectionNone:
-		result = r.DB.Model(&models.Item{}).Count(&count)
-	default:
-		return -1, errors.New("invalid seek direction")
-	}
-	if result.Error != nil {
-		return -1, result.Error
-	}
-	return count, nil
-}
-
-func (r *PostgresItemRepo) Fetch(seek *repository.PageSeekOptions) (items []*models.Item, err error) {
-	var result *gorm.DB
-	switch seek.Direction {
-	case repository.SeekDirectionBefore:
-		result = r.DB.Limit(seek.RecordLimit).Where("ID < ?", seek.StartId).Find(&items)
-	case repository.SeekDirectionAfter:
-		result = r.DB.Limit(seek.RecordLimit).Where("ID > ?", seek.StartId).Find(&items)
-	case repository.SeekDirectionNone:
-		result = r.DB.Limit(seek.RecordLimit).Find(&items)
+		return db, nil
 	default:
 		return nil, errors.New("invalid seek direction")
 	}
-	if result.Error != nil {
-		return nil, result.Error
-	}
-	return items, nil
 }
-
+func (r *PostgresItemRepo) Count(s *repository.PageSeekOptions) (int64, error) {
+	db, err := seekQuery(r.DB.Model(&models.Item{}), s)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	err = db.Count(&n).Error
+	return n, err
+}
+func (r *PostgresItemRepo) Fetch(s *repository.PageSeekOptions) ([]*models.Item, error) {
+	db, err := seekQuery(r.DB, s)
+	if err != nil {
+		return nil, err
+	}
+	ordering := "id ASC"
+	if s.Direction == repository.SeekDirectionBefore {
+		ordering = "id DESC"
+	}
+	items := make([]*models.Item, 0)
+	err = db.Order(ordering).Limit(s.RecordLimit).Find(&items).Error
+	if s.Direction == repository.SeekDirectionBefore {
+		sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
+	}
+	return items, err
+}
 func (r *PostgresItemRepo) Exists(id uint) (bool, error) {
-	var exists bool
-	result := r.DB.Model(models.Item{}).Select("COUNT(*) > 0").Where("ID = ?", id).Find(&exists)
-	if result.Error != nil {
-		return false, result.Error
-	}
-	return exists, nil
+	var n int64
+	err := r.DB.Model(&models.Item{}).Where("id = ?", id).Count(&n).Error
+	return n > 0, err
 }
-
 func (r *PostgresItemRepo) GetByID(id uint) (*models.Item, error) {
 	var item models.Item
-	result := r.DB.First(&item, id)
-	if result.Error != nil {
-		return nil, result.Error
+	err := r.DB.First(&item, id).Error
+	if err != nil {
+		return nil, err
 	}
 	return &item, nil
 }
-
 func (r *PostgresItemRepo) GetByOrderID(id uint) ([]*models.Item, error) {
-	var items []*models.Item
-	result := r.DB.Where(&models.Item{OrderID: id}).Find(&items)
-	if result.Error != nil { // TODO: && result.Error != gorm.ErrRecordNotFound ??? test this
-		return nil, result.Error
-	} else {
-		return items, nil
-	}
+	items := make([]*models.Item, 0)
+	err := r.DB.Where("order_id = ?", id).Order("id ASC").Find(&items).Error
+	return items, err
 }
-
 func (r *PostgresItemRepo) GetByProductID(id uint) ([]*models.Item, error) {
-	var items []*models.Item
-	result := r.DB.Where(&models.Item{ProductID: id}).Find(&items)
-	if result.Error != nil { // TODO: && result.Error != gorm.ErrRecordNotFound ??? test this
-		return nil, result.Error
-	} else {
-		return items, nil
-	}
+	items := make([]*models.Item, 0)
+	err := r.DB.Where("product_id = ?", id).Order("id ASC").Find(&items).Error
+	return items, err
 }
-
 func (r *PostgresItemRepo) Create(i *models.Item) (uint, error) {
-	result := r.DB.Create(&i)
-	if result.Error != nil {
-		return 0, result.Error
-	}
-	return i.ID, nil
+	i.Model = gorm.Model{}
+	err := r.DB.Create(i).Error
+	return i.ID, err
 }
-
 func (r *PostgresItemRepo) Update(i *models.Item, fields []string) (*models.Item, error) {
-	_, err := r.GetByID(i.ID)
-	if err != nil {
-		return nil, err
+	if len(fields) == 0 {
+		fields = []string{"orderid", "productid", "quantity", "unitprice"}
 	}
-	if len(fields) > 0 { // Partial update
-		result := r.DB.Model(i).Select(fields).Updates(i)
-		if result.Error != nil {
-			return nil, err
+	values := map[string]interface{}{}
+	for _, f := range fields {
+		switch f {
+		case "orderid":
+			values["order_id"] = i.OrderID
+		case "productid":
+			values["product_id"] = i.ProductID
+		case "quantity":
+			values["quantity"] = i.Quantity
+		case "unitprice":
+			values["unit_price"] = i.UnitPrice
+		default:
+			return nil, fmt.Errorf("field %s is not editable", f)
 		}
-	} else { // Full update
-		result := r.DB.Model(i).Updates(i)
-		if result.Error != nil {
-			return nil, err
-		}
 	}
-	updated, err := r.GetByID(i.ID) // TODO: fix -- this doesnt return the updated item
-	if err != nil {
-		return nil, err
+	result := r.DB.Model(&models.Item{}).Where("id = ?", i.ID).Updates(values)
+	if result.Error != nil {
+		return nil, result.Error
 	}
-	return updated, nil
+	if result.RowsAffected == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return r.GetByID(i.ID)
 }
-
 func (r *PostgresItemRepo) Delete(id uint) error {
-	// swap between these two based on some flag, set the flag in the deployment, so you can have different options for dev/test/prod builds
-	//result := r.DB.Delete(&models.Item{}, id) // soft delete
-	result := r.DB.Unscoped().Delete(&models.Item{}, id) // hard delete
+	result := r.DB.Unscoped().Delete(&models.Item{}, id)
 	if result.Error != nil {
 		return result.Error
 	}
-	return result.Error
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }

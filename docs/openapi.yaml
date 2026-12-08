@@ -1,0 +1,677 @@
+openapi: 3.1.0
+info:
+  title: Fruitbar API
+  version: 1.0.0
+  description: |
+    Simple CRUD demo for users, products, and orders. The browser accesses all
+    services through the same-origin /api proxy. Direct service ports omit /api.
+    Admins manage users and products and all orders. Employees manage all orders
+    and read products. Customers manage only their own orders and read products.
+    There is no public registration endpoint; an admin creates accounts.
+
+    POST and PUT bodies require Content-Type application/json, one JSON object, and at most
+    1048576 bytes. Unknown request fields are rejected. Authentication requires
+    a signed, unexpired JWT and a current account with the same role as its token.
+    Every documented path also accepts unauthenticated OPTIONS with status 200
+    and CORS headers. Unsupported methods return 405, which may have no JSON body.
+
+    GET collections return HTTP 200, including empty pages. The optional id query
+    switches to single-record lookup (still a one-element data array) and takes
+    precedence over pagination. after_id and before_id are mutually exclusive.
+    Results are sorted by ascending ID; before_id returns the nearest preceding
+    records. Content-Range contains record IDs, not row offsets. Its count is the
+    full visible collection size, independent of the cursor. Empty pages use 0-0.
+    Customer order filtering happens before pagination and counting.
+servers:
+  - url: /api
+security:
+  - bearerAuth: []
+tags:
+  - name: Users
+  - name: Products
+  - name: Orders
+  - name: Metadata
+paths:
+  /users/login:
+    post:
+      tags: [Users]
+      operationId: login
+      summary: Exchange account credentials for a JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, password]
+              properties:
+                name: {type: string}
+                password: {type: string, format: password, writeOnly: true}
+      responses:
+        '200':
+          description: Signed JWT in token; data is null.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Envelope'}
+              example: {data: null, id: '', token: '<signed JWT>', error: null}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /users:
+    get:
+      tags: [Users]
+      operationId: getUsers
+      summary: Read users (admin only)
+      parameters:
+        - {$ref: '#/components/parameters/OptionalID'}
+        - {$ref: '#/components/parameters/AfterID'}
+        - {$ref: '#/components/parameters/BeforeID'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200': {$ref: '#/components/responses/Users'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    post:
+      tags: [Users]
+      operationId: createUser
+      summary: Create an account (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/UserWrite'}
+                - required: [name, password, role]
+              description: Omit id. A nonzero id is rejected. Password must meet the password-format endpoint requirements.
+      responses:
+        '201': {$ref: '#/components/responses/Users'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    put:
+      tags: [Users]
+      operationId: updateUser
+      summary: Update an account (admin only)
+      description: Without fields, provide name and role; omitted or blank password retains the existing hash. With fields, only the named fields change. id is always required. Passwords and hashes never appear in responses.
+      parameters:
+        - name: fields
+          in: query
+          description: Optional comma-separated subset of name,password,role. This is a partial PUT contract, not JSON Patch.
+          schema: {type: string, example: 'name,role'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/UserWrite'}
+                - required: [id]
+                  properties:
+                    id: {type: integer, minimum: 1}
+      responses:
+        '200': {$ref: '#/components/responses/Users'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    delete:
+      tags: [Users]
+      operationId: deleteUser
+      summary: Delete an account (admin only)
+      description: Self-deletion returns 403. An account that owns orders cannot be deleted and returns 409.
+      parameters:
+        - {$ref: '#/components/parameters/RequiredID'}
+      responses:
+        '200': {$ref: '#/components/responses/Deleted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /products:
+    get:
+      tags: [Products]
+      operationId: getProducts
+      summary: Read products (any authenticated account)
+      parameters:
+        - {$ref: '#/components/parameters/OptionalID'}
+        - {$ref: '#/components/parameters/AfterID'}
+        - {$ref: '#/components/parameters/BeforeID'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200': {$ref: '#/components/responses/Products'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    post:
+      tags: [Products]
+      operationId: createProduct
+      summary: Create a product (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/ProductWrite'}
+                - required: [name, price]
+              description: Omit ID. A nonzero ID is rejected. Omitted stock defaults to zero and symbol to an empty string.
+      responses:
+        '201': {$ref: '#/components/responses/Products'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    put:
+      tags: [Products]
+      operationId: updateProduct
+      summary: Update a product (admin only)
+      description: Without fields, replaces name,symbol,price,numInStock; name and price must be valid. Omitted symbol and stock become empty and zero. With fields, only selected values change; numInStock=0 is preserved. Returns the persisted product.
+      parameters:
+        - name: fields
+          in: query
+          description: Optional comma-separated subset of name,symbol,price,numInStock.
+          schema: {type: string, example: 'price,numInStock'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/ProductWrite'}
+                - required: [ID]
+                  properties:
+                    ID: {type: integer, minimum: 1}
+      responses:
+        '200': {$ref: '#/components/responses/Products'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    delete:
+      tags: [Products]
+      operationId: deleteProduct
+      summary: Delete an unused product (admin only)
+      description: A product referenced by an order returns 409. Existing order items are never removed by product deletion.
+      parameters:
+        - {$ref: '#/components/parameters/RequiredID'}
+      responses:
+        '200': {$ref: '#/components/responses/Deleted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /orders:
+    get:
+      tags: [Orders]
+      operationId: getOrders
+      summary: Read visible orders
+      description: Admins and employees read all orders. Customers read only their own orders; direct lookup of another owner's order returns 403. Collection counts and pages include only visible orders.
+      parameters:
+        - {$ref: '#/components/parameters/OptionalID'}
+        - {$ref: '#/components/parameters/AfterID'}
+        - {$ref: '#/components/parameters/BeforeID'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200': {$ref: '#/components/responses/Orders'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    post:
+      tags: [Orders]
+      operationId: createOrder
+      summary: Create an order with server-calculated totals
+      description: Omit ID. ownerid defaults to the authenticated user. Customers may use only their own ownerid; employees and admins may choose any existing account. Requires existing products and unique product IDs. Cash and mock payments only; card details, taxrate and monetary totals are rejected. The configured server tax rate is 0.05 in the demo. Stock is descriptive inventory data; order CRUD does not reserve or decrement stock.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/OrderWrite'}
+                - required: [items, paymentinfo]
+            example: {ownerid: 3, items: [{productid: 1, quantity: 2}], paymentinfo: {cash: true}}
+      responses:
+        '201': {$ref: '#/components/responses/Orders'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    put:
+      tags: [Orders]
+      operationId: updateOrder
+      summary: Update an order and atomically replace selected items
+      description: |
+        ID is always required. Without fields, ownerid,items,paymentinfo are all required.
+        With fields, every selected field must be present. Selecting items replaces
+        the entire collection, including deletions. Customers can update only their
+        persisted orders and cannot reassign ownership. Admins/employees manage all orders.
+        The server recomputes totals and applies its configured tax rate. Existing
+        products retain their saved unitprice; newly added products use current prices.
+        All order and item writes commit together or roll back together.
+      parameters:
+        - name: fields
+          in: query
+          description: Optional comma-separated subset of ownerid,items,paymentinfo. No monetary fields are writable.
+          schema: {type: string, example: 'items,paymentinfo'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/OrderWrite'}
+                - required: [ID]
+                  properties:
+                    ID: {type: integer, minimum: 1}
+      responses:
+        '200': {$ref: '#/components/responses/Orders'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    delete:
+      tags: [Orders]
+      operationId: deleteOrder
+      summary: Delete an order and its items atomically
+      description: Customers may delete only their own orders; admins and employees may delete any order. This is a hard delete.
+      parameters:
+        - {$ref: '#/components/parameters/RequiredID'}
+      responses:
+        '200': {$ref: '#/components/responses/Deleted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /users/health:
+    get:
+      tags: [Metadata]
+      operationId: usersHealth
+      summary: Check users database readiness
+      security: []
+      responses:
+        '200': {$ref: '#/components/responses/Healthy'}
+        '503': {$ref: '#/components/responses/Unhealthy'}
+  /products/health:
+    get:
+      tags: [Metadata]
+      operationId: productsHealth
+      summary: Check products database readiness
+      security: []
+      responses:
+        '200': {$ref: '#/components/responses/Healthy'}
+        '503': {$ref: '#/components/responses/Unhealthy'}
+  /orders/health:
+    get:
+      tags: [Metadata]
+      operationId: ordersHealth
+      summary: Check orders database readiness
+      security: []
+      responses:
+        '200': {$ref: '#/components/responses/Healthy'}
+        '503': {$ref: '#/components/responses/Unhealthy'}
+  /users/page-max-record-limit:
+    get:
+      tags: [Metadata]
+      operationId: usersPageLimit
+      summary: Get maximum users page size
+      security: []
+      responses:
+        '200': {$ref: '#/components/responses/PageLimit'}
+  /products/page-max-record-limit:
+    get:
+      tags: [Metadata]
+      operationId: productsPageLimit
+      summary: Get maximum products page size
+      security: []
+      responses:
+        '200': {$ref: '#/components/responses/PageLimit'}
+  /orders/page-max-record-limit:
+    get:
+      tags: [Metadata]
+      operationId: ordersPageLimit
+      summary: Get maximum orders page size
+      security: []
+      responses:
+        '200': {$ref: '#/components/responses/PageLimit'}
+  /users/list-roles:
+    get:
+      tags: [Metadata]
+      operationId: listRoles
+      summary: Get account roles
+      security: []
+      responses:
+        '200':
+          description: Roles in the standard response envelope.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/Role'}
+              example: {data: [customer, employee, admin], id: '', token: '', error: null}
+  /users/password-format:
+    get:
+      tags: [Metadata]
+      operationId: passwordFormat
+      summary: Get human-readable password requirements
+      security: []
+      responses:
+        '200':
+          description: UTF-8 byte limits and required digit/special-character rules.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - properties:
+                      data: {type: array, items: {type: string}}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    OptionalID:
+      name: id
+      in: query
+      description: Return one record instead of a page. Pagination parameters are ignored when id is present.
+      schema: {type: integer, minimum: 1}
+    RequiredID:
+      name: id
+      in: query
+      required: true
+      schema: {type: integer, minimum: 1}
+    AfterID:
+      name: after_id
+      in: query
+      description: Exclusive ascending cursor; 0 starts from the beginning. Cannot be combined with before_id.
+      schema: {type: integer, minimum: 0}
+    BeforeID:
+      name: before_id
+      in: query
+      description: Exclusive cursor; nearest preceding records, returned in ascending ID order. Cannot be combined with after_id.
+      schema: {type: integer, minimum: 0}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 1000, default: 1000}
+  headers:
+    ContentRange:
+      description: Present on collection GET only. resource=firstID-lastID/visibleCount; IDs are not offsets and may have gaps. Empty pages use resource=0-0/count.
+      schema: {type: string, example: 'orders=3-8/12'}
+  schemas:
+    Envelope:
+      type: object
+      required: [data, id, token, error]
+      properties:
+        data: {}
+        id: {type: string, description: Legacy envelope field; normally empty. Record IDs are in data.}
+        token: {type: string, description: Populated only by login.}
+        error:
+          anyOf:
+            - {$ref: '#/components/schemas/APIError'}
+            - {type: 'null'}
+    APIError:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: integer}
+        message: {type: string}
+        errors:
+          type: [array, 'null']
+          items:
+            type: object
+            properties:
+              code: {type: string}
+              message: {type: string}
+    ErrorEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/Envelope'}
+        - properties:
+            data: {type: 'null'}
+            error: {$ref: '#/components/schemas/APIError'}
+    Record:
+      type: object
+      required: [ID, CreatedAt, UpdatedAt, DeletedAt]
+      properties:
+        ID: {type: integer, minimum: 1, readOnly: true}
+        CreatedAt: {type: string, format: date-time, readOnly: true}
+        UpdatedAt: {type: string, format: date-time, readOnly: true}
+        DeletedAt: {type: [string, 'null'], format: date-time, readOnly: true, description: Normally null; current CRUD uses hard deletion.}
+    Role: {type: string, enum: [customer, employee, admin]}
+    UserWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        id: {type: integer, minimum: 0, description: Required and positive for updates. Go JSON decoding also accepts ID.}
+        name: {type: string, minLength: 1, description: Trimmed; 1-100 UTF-8 bytes. Must be unique.}
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          description: On creation or a nonblank update, 8-72 UTF-8 bytes, at least one Unicode digit and one allowed special character (see password-format). Blank/omitted on update preserves the current password.
+        role: {$ref: '#/components/schemas/Role'}
+    User:
+      allOf:
+        - {$ref: '#/components/schemas/Record'}
+        - type: object
+          required: [name, role]
+          properties:
+            name: {type: string}
+            role: {$ref: '#/components/schemas/Role'}
+      description: No plaintext password or password hash is serialized.
+    ProductWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        ID: {type: integer, minimum: 0}
+        name: {type: string, minLength: 1, description: Must contain non-whitespace text; at most 100 UTF-8 bytes.}
+        symbol: {type: string, maxLength: 16, description: Optional Unicode/emoji display symbol; multiple code points are supported.}
+        price: {type: number, minimum: 0.01, maximum: 1000000, multipleOf: 0.01, description: Price in dollars.}
+        numInStock: {type: integer, minimum: 0}
+        CreatedAt: {type: string, format: date-time, readOnly: true, description: Accepted by the current model decoder but ignored on writes.}
+        UpdatedAt: {type: string, format: date-time, readOnly: true, description: Accepted by the current model decoder but ignored on writes.}
+        DeletedAt: {type: [string, 'null'], format: date-time, readOnly: true, description: Accepted by the current model decoder but ignored on writes.}
+    Product:
+      allOf:
+        - {$ref: '#/components/schemas/Record'}
+        - type: object
+          required: [name, symbol, price, numInStock]
+          properties:
+            name: {type: string}
+            symbol: {type: string}
+            price: {type: number}
+            numInStock: {type: integer}
+    PaymentInfo:
+      type: object
+      additionalProperties: false
+      properties:
+        cash: {type: boolean, default: false, description: 'true = cash; false = mock payment. No real payments are processed.'}
+    OrderItemWrite:
+      type: object
+      additionalProperties: false
+      required: [productid, quantity]
+      properties:
+        productid: {type: integer, minimum: 1}
+        quantity: {type: integer, minimum: 1, maximum: 1000000}
+    OrderWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        ID: {type: integer, minimum: 0}
+        ownerid: {type: integer, minimum: 1}
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Product IDs must be unique; items must not be null.
+          items: {$ref: '#/components/schemas/OrderItemWrite'}
+        paymentinfo: {$ref: '#/components/schemas/PaymentInfo'}
+    OrderItem:
+      allOf:
+        - {$ref: '#/components/schemas/Record'}
+        - type: object
+          required: [orderid, productid, quantity, unitprice]
+          properties:
+            orderid: {type: integer, minimum: 1}
+            productid: {type: integer, minimum: 1}
+            quantity: {type: integer, minimum: 1}
+            unitprice: {type: number, description: Saved unit price in dollars; catalog price changes do not change this snapshot.}
+    Order:
+      allOf:
+        - {$ref: '#/components/schemas/Record'}
+        - type: object
+          required: [ownerid, items, paymentinfo, taxrate, subtotal, tax, total]
+          properties:
+            ownerid: {type: integer, minimum: 1}
+            items: {type: array, items: {$ref: '#/components/schemas/OrderItem'}}
+            paymentinfo: {$ref: '#/components/schemas/PaymentInfo'}
+            taxrate: {type: number, readOnly: true, description: Server-configured fractional rate; demo uses 0.05.}
+            subtotal: {type: number, readOnly: true, description: Sum of quantity times saved unit price, computed in cents and returned in dollars.}
+            tax: {type: number, readOnly: true, description: Rounded once to cents for the whole order.}
+            total: {type: number, readOnly: true, description: Subtotal plus tax, in dollars.}
+    UserEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/Envelope'}
+        - properties:
+            data: {type: array, items: {$ref: '#/components/schemas/User'}}
+    ProductEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/Envelope'}
+        - properties:
+            data: {type: array, items: {$ref: '#/components/schemas/Product'}}
+    OrderEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/Envelope'}
+        - properties:
+            data: {type: array, items: {$ref: '#/components/schemas/Order'}}
+    Health:
+      type: object
+      required: [ok]
+      properties:
+        ok: {type: boolean}
+  responses:
+    Users:
+      description: User records in data; one record for reads by ID and successful writes. No password fields.
+      headers:
+        Content-Range: {$ref: '#/components/headers/ContentRange'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/UserEnvelope'}
+    Products:
+      description: Product records in data; one record for reads by ID and successful writes.
+      headers:
+        Content-Range: {$ref: '#/components/headers/ContentRange'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ProductEnvelope'}
+    Orders:
+      description: Order records and their items in data; one record for reads by ID and successful writes.
+      headers:
+        Content-Range: {$ref: '#/components/headers/ContentRange'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/OrderEnvelope'}
+    Deleted:
+      description: Deleted successfully. The endpoint returns 200 with an empty envelope, not 204.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Envelope'}
+          example: {data: null, id: '', token: '', error: null}
+    BadRequest:
+      description: Invalid JSON, unknown fields, invalid values, invalid references, or incompatible query parameters.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    Unauthorized:
+      description: Missing/invalid/expired token, invalid login, deleted account, or a changed account role.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    Forbidden:
+      description: The role or persisted ownership does not permit the operation, or an admin attempts self-deletion.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    NotFound:
+      description: The requested record does not exist.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    Conflict:
+      description: Duplicate username, user owns orders, or product is referenced by an order.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    TooLarge:
+      description: Request body exceeds 1048576 bytes.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    UnsupportedMediaType:
+      description: Missing or non-JSON Content-Type.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    ServerError:
+      description: Database or internal operation failed.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+    Healthy:
+      description: Database readiness passed. Health responses do not use the CRUD envelope.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Health'}
+          example: {ok: true}
+    Unhealthy:
+      description: Database readiness failed.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Health'}
+          example: {ok: false}
+    PageLimit:
+      description: Maximum records per collection page, currently 1000.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Envelope'}
+              - properties:
+                  data: {type: integer, const: 1000}
+          example: {data: 1000, id: '', token: '', error: null}

@@ -1,98 +1,94 @@
-#docker-compose.yml (base)
-#No container names so you can scale these services as needed (specifying a container name prevents this)
-#Environment file is used for environment variable configuration, except for service names, they remain in this file
-#(since the service names themselves are in this file; hopefully if a change needs to be made, it will be picked up)
-#(additionally, there are comments noting that if you change the name of the service in this file, you need to change the env var too)
+x-api-environment: &api-environment
+  FRUITBAR_DB_HOSTNAME: sqldb
+  FRUITBAR_DB_PORT: 5432
+  FRUITBAR_DB_DATABASE: ${FRUITBAR_DB_DATABASE:-fruitbar}
+  FRUITBAR_DB_USER: ${FRUITBAR_DB_USER:-fruitbar}
+  FRUITBAR_DB_PASSWORD: ${FRUITBAR_DB_PASSWORD:?Run node scripts/setup-env.mjs first}
+  FRUITBAR_DB_SSLMODE: disable
+  FRUITBAR_JWT_SECRET: ${FRUITBAR_JWT_SECRET:?Run node scripts/setup-env.mjs first}
+  FRUITBAR_JWT_EXPIRATION_HOURS: ${FRUITBAR_JWT_EXPIRATION_HOURS:-24}
 
-# TODOs:
-#Use env_file instead of environment to define environment variables (also can reuse for each service; db creds etc)
-#healthcheck option??
-#logging option -- specify a logging driver? (this is docker logs? not app logs) max-size, max-file, driver, options
-#consider using long syntaxs in ports to make it more readable
-version: '3'
+x-api-defaults: &api-defaults
+  depends_on:
+    sqldb:
+      condition: service_healthy
+  environment: *api-environment
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
+
 services:
-  fruitbar-ui: # Data Entry Web UI service
-    image: fruitbar/fruitbar-ui:${TAG:-latest}
+  fruitbar-ui:
+    image: fruitbar/ui:${TAG:-local}
     build:
       context: .
-      dockerfile: ./fruitbar-ui/Dockerfile
-    networks:
-      - frontend
+      dockerfile: fruitbar-ui/Dockerfile
     ports:
-      - "3000:3000"
-    restart: unless-stopped
+      - '127.0.0.1:3000:8080'
     depends_on:
-      - orders-api
-      - users-api
-    environment:
-      - CHOKIDAR_USEPOLLING=true
-      - FRUITBAR_ORDERS_API_SERVICE_NAME=orders-api # The name of the orders API service in this file
-      - FRUITBAR_USERS_API_SERVICE_NAME=users-api # The name of the users API service in this file
-  orders-api: # Orders API service
-    image: fruitbar/orders-api:${TAG:-latest}
-    ports:
-      - "8000:8000"
+      orders-api:
+        condition: service_healthy
+      users-api:
+        condition: service_healthy
+      products-api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  orders-api:
+    <<: *api-defaults
+    image: fruitbar/orders:${TAG:-local}
     build:
       context: .
-      dockerfile: ./cmd/orders/Dockerfile
-    networks:
-      - frontend
-      - backend
-    restart: unless-stopped
-    depends_on:
-      - sqldb
-      - users-api
-    environment:
-      - POSTGRESUSER=fruitbar
-      - FRUITBAR_DATABASE_SERVICE_NAME=sqldb # The name of the database service in this file
-  users-api: # Users API service
-    image: fruitbar/users-api:${TAG:-latest}
+      dockerfile: cmd/orders/Dockerfile
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8000/orders/health']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  users-api:
+    <<: *api-defaults
+    image: fruitbar/users:${TAG:-local}
     build:
       context: .
-      dockerfile: ./cmd/users/Dockerfile
-    networks:
-      - frontend
-      - backend
-    ports:
-      - "8001:8001"
-    restart: unless-stopped
-    depends_on:
-      - sqldb
-    environment:
-      - POSTGRESUSER=fruitbar
-      - FRUITBAR_DATABASE_SERVICE_NAME=sqldb # The name of the database service in this file
-  products-api: # Products API service
-    image: fruitbar/products-api:${TAG:-latest}
+      dockerfile: cmd/users/Dockerfile
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8001/users/health']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  products-api:
+    <<: *api-defaults
+    image: fruitbar/products:${TAG:-local}
     build:
       context: .
-      dockerfile: ./cmd/products/Dockerfile
-    networks:
-      - frontend
-      - backend
-    ports:
-      - "8002:8002"
-    restart: unless-stopped
-    depends_on:
-      - sqldb
+      dockerfile: cmd/products/Dockerfile
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8002/products/health']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  sqldb:
+    image: fruitbar/database:${TAG:-local}
+    build: ./database
     environment:
-      - POSTGRESUSER=fruitbar
-      - FRUITBAR_DATABASE_SERVICE_NAME=sqldb # The name of the database service in this file
-  sqldb: # The Database service
-    image: fruitbar/sqldb
-    networks:
-      - backend
+      POSTGRES_USER: ${FRUITBAR_DB_USER:-fruitbar}
+      POSTGRES_PASSWORD: ${FRUITBAR_DB_PASSWORD:?Run node scripts/setup-env.mjs first}
+      POSTGRES_DB: ${FRUITBAR_DB_DATABASE:-fruitbar}
     ports:
-      - "5433:5432" # port is off by one so you can access via pgadmin easily if you have a local postgres installation running
+      - '127.0.0.1:5433:5432'
     volumes:
-      - sqldb-data:/var/lib/postgresql/data
-    build:
-      context: ./database
-    restart: always
+      - fruitbar-demo-v2:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
 volumes:
-  sqldb-data:
-    driver: local
-networks:
-  frontend:
-    name: frontend
-  backend:
-    name: backend
+  fruitbar-demo-v2:

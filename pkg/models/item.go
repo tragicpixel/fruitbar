@@ -6,12 +6,13 @@ import (
 	"gorm.io/gorm"
 )
 
-// swagger:model item
+// Item records the quantity and saved unit price of a product in an order.
 type Item struct {
 	gorm.Model
-	OrderID   uint `json:"orderid"`
-	ProductID uint `json:"productid"`
-	Quantity  int  `json:"quantity"`
+	OrderID   uint    `json:"orderid"`
+	ProductID uint    `json:"productid"`
+	Quantity  int     `json:"quantity"`
+	UnitPrice float64 `json:"unitprice"`
 }
 
 func (i *Item) ValidateOrderID() error {
@@ -29,8 +30,8 @@ func (i *Item) ValidateProductID() error {
 }
 
 func (i *Item) ValidateQuantity() error {
-	if i.Quantity <= 0 {
-		return errors.New("quantity must be greater than zero")
+	if i.Quantity <= 0 || i.Quantity > 1000000 {
+		return errors.New("quantity must be between 1 and 1000000")
 	}
 	return nil
 }

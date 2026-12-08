@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,20 +11,29 @@ import (
 	"gorm.io/gorm"
 )
 
-// swagger:model user
 // User holds information about a given user account.
 type User struct {
 	gorm.Model
-	Name     string `json:"name"`
+	Name     string `json:"name" gorm:"uniqueIndex;not null"`
 	Password string `json:"password"`
 	Role     string `json:"role"`
+}
+
+// MarshalJSON keeps credentials out of every API response, including create/update.
+// Password remains an input field so request decoding does not need a separate hash model.
+func (u User) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		gorm.Model
+		Name string `json:"name"`
+		Role string `json:"role"`
+	}{u.Model, u.Name, u.Role})
 }
 
 // PasswordFmtReqMsg returns an array of strings containing all the formatting requirements for setting a password, where each item is a requirement.
 func PasswordFmtReqMsg() []string {
 	var msg []string
 	msg = append(msg,
-		fmt.Sprintf("Password must be between %d and %d characters long", passwordLengthMin, passwordLengthMax),
+		fmt.Sprintf("Password must be between %d and %d bytes long (UTF-8)", passwordLengthMin, passwordLengthMax),
 		"Password must contain at least one digit",
 		"Password must contain at least one of the following special characters: "+passwordValidSpecialChars,
 	)
@@ -47,18 +57,22 @@ func (u *User) IsValid() error {
 	return nil
 }
 
-// ValidatePartialProductUpdate validates the supplied selected fields of the supplied product.
+// ValidatePartialUserUpdate validates the selected editable fields. A blank
+// password on updates preserves the existing hash; creation still requires one.
 func (u *User) ValidatePartialUserUpdate(selectedFields []string) error {
 	var err error
-	// TODO: Use code generation tools to extract the names in the json annotation
 	for _, field := range selectedFields {
 		switch field {
 		case "name":
 			err = u.validateName()
 		case "password":
-			err = u.validatePassword()
+			if u.Password != "" {
+				err = u.validatePassword()
+			}
 		case "role":
 			err = roles.IsValid(u.Role)
+		default:
+			err = fmt.Errorf("field name is invalid: %s", field)
 		}
 		if err != nil {
 			return err
@@ -72,7 +86,7 @@ const (
 	nameLengthMax = 100
 
 	passwordLengthMin         = 8
-	passwordLengthMax         = 100
+	passwordLengthMax         = 72
 	passwordMinDigitChars     = 1
 	passwordMinLowercaseChars = 1
 	passwordMinUppercaseChars = 1
@@ -82,7 +96,7 @@ const (
 
 // validateName checks if a user's current name is valid.
 func (u *User) validateName() error {
-	length := len(u.Name)
+	length := len(strings.TrimSpace(u.Name))
 	if length > nameLengthMax {
 		return fmt.Errorf("name must be less than %d characters long", nameLengthMax)
 	} else if length < nameLengthMin {
@@ -96,9 +110,9 @@ func (u *User) validateName() error {
 func (u *User) validatePassword() error {
 	length := len(u.Password)
 	if length > passwordLengthMax {
-		return fmt.Errorf("password must be less than %d characters long", passwordLengthMax)
+		return fmt.Errorf("password must be at most %d bytes long (UTF-8)", passwordLengthMax)
 	} else if length < passwordLengthMin {
-		return fmt.Errorf("password must be at least %d characters long", passwordLengthMin)
+		return fmt.Errorf("password must be at least %d bytes long (UTF-8)", passwordLengthMin)
 	}
 
 	containsDigit := false

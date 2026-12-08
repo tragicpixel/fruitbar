@@ -1,107 +1,59 @@
+-- Bootstrap a NEW demo database. This is not an upgrade script for the 2022 schema.
 BEGIN;
-
-CREATE TABLE IF NOT EXISTS public.fruit_orders
-(
-    id bigint NOT NULL DEFAULT nextval('fruit_orders_id_seq'::regclass),
-    created_at timestamp with time zone,
-    updated_at timestamp with time zone,
-    deleted_at timestamp with time zone,
-    num_apples bigint,
-    num_bananas bigint,
-    num_oranges bigint,
-    num_cherries bigint,
-    cash boolean,
-    "number" text COLLATE pg_catalog."default",
-    cardholder_name text COLLATE pg_catalog."default",
-    expiration_date text COLLATE pg_catalog."default",
-    zipcode text COLLATE pg_catalog."default",
-    cvv text COLLATE pg_catalog."default",
-    subtotal numeric,
-    tax numeric,
-    tip_amt numeric,
-    total numeric,
-    CONSTRAINT fruit_orders_pkey PRIMARY KEY (id)
-)
-
-TABLESPACE pg_default;
-
-ALTER TABLE public.fruit_orders
-    OWNER to postgres;
--- Index: idx_fruit_orders_deleted_at
-
--- DROP INDEX public.idx_fruit_orders_deleted_at;
-
-CREATE INDEX idx_fruit_orders_deleted_at
-    ON public.fruit_orders USING btree
-    (deleted_at ASC NULLS LAST)
-    TABLESPACE pg_default;
-
--- need to fix these values:
-INSERT INTO orders (
-	order_timestamp,
-	pay_with_card,
-	card_number,
-	card_holder_name,
-	card_exp_date,
-	card_zipcode,
-	card_cvv,
-	subtotal,
-	tax,
-	tip,
-	total,
-	n_apples,
-	n_bananas,
-	n_cherries,
-	n_oranges
-)
-VALUES
-   (
-	   CURRENT_TIMESTAMP,
-	   true,
-	   string_to_array('22222222',''), string_to_array('Abbot',''), 
-	   string_to_array('0924',''), string_to_array('12345',''), string_to_array('111',''),
-	   100.00, 20.000, 5.00, 125.00,
-	   1, 3, 1, 0
-   ),
-   (
-	   CURRENT_TIMESTAMP,
-	   true,
-	   string_to_array('333333',''), string_to_array('Costello',''), 
-	   string_to_array('2323',''), string_to_array('54321',''), string_to_array('111',''),
-	   133.00, 20.300, 5.00, 125.00,
-	   1, 4, 5, 0
-   ),
-   (
-	   CURRENT_TIMESTAMP,
-	   true,
-	   string_to_array('244444',''), string_to_array('Mario',''), 
-	   string_to_array('1233',''), string_to_array('12555',''), string_to_array('666',''),
-	   500.00, 20.000, 5.00, 625.00,
-	   1, 2, 1, 99
-   ),
-   (
-	   CURRENT_TIMESTAMP,
-	   true,
-	   string_to_array('22222222',''), string_to_array('Luigi',''), 
-	   string_to_array('0924',''), string_to_array('12335',''), string_to_array('112',''),
-	   100.00, 20.000, 5.00, 125.00,
-	   25, 1, 7, 0
-   ),
-   (
-	   CURRENT_TIMESTAMP,
-	   true,
-	   string_to_array('22222222',''), string_to_array('Jerry',''), 
-	   string_to_array('0924',''), string_to_array('12345',''), string_to_array('111',''),
-	   100.00, 20.000, 5.00, 125.00,
-	   1, 2, 321, 0
-   ),
-   (
-	   CURRENT_TIMESTAMP,
-	   false,
-	   string_to_array('',''), string_to_array('George',''), 
-	   string_to_array('',''), string_to_array('',''), string_to_array('',''),
-	   100.00, 20.000, 0.00, 120.00,
-	   33, 1, 1, 6
-   );
-
+CREATE TABLE users (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMPTZ,
+    name TEXT NOT NULL UNIQUE,
+    password TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('admin', 'employee', 'customer'))
+);
+CREATE TABLE products (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMPTZ,
+    name TEXT NOT NULL,
+    symbol TEXT NOT NULL DEFAULT '',
+    price NUMERIC(12,2) NOT NULL CHECK (price > 0),
+    num_in_stock INTEGER NOT NULL CHECK (num_in_stock >= 0)
+);
+CREATE TABLE orders (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMPTZ,
+    owner_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    cash BOOLEAN NOT NULL DEFAULT TRUE,
+    tax_rate NUMERIC(6,5) NOT NULL CHECK (tax_rate BETWEEN 0 AND 1),
+    subtotal NUMERIC(16,2) NOT NULL CHECK (subtotal >= 0),
+    tax NUMERIC(16,2) NOT NULL CHECK (tax >= 0),
+    total NUMERIC(16,2) NOT NULL CHECK (total >= 0)
+);
+CREATE TABLE items (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMPTZ,
+    order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 1000000),
+    unit_price NUMERIC(12,2) NOT NULL CHECK (unit_price > 0),
+    UNIQUE (order_id, product_id)
+);
+CREATE INDEX orders_owner_id_idx ON orders(owner_id, id);
+CREATE INDEX items_product_id_idx ON items(product_id);
+-- Demo-only accounts; passwords are documented in README.md and stored as bcrypt hashes.
+INSERT INTO users(name, password, role) VALUES
+('admin', '$2a$10$PmTN9Lm7mGu1K7LYEP0d2.oSwYLs/Pkg7UyDTX5rQl0gH3sxJNDJa', 'admin'),
+('employee', '$2a$10$mGcBwnkyXdvlId.R6fuFFOmC3ZVltYMwBXgcvxULM8FJh1jF5RPqm', 'employee'),
+('customer', '$2a$10$uV27qlN6LzBVY3WGioDA.eIxnNH9aQPOdcsnbLFa7qf3gB1F5hM0O', 'customer');
+INSERT INTO products(name, symbol, price, num_in_stock) VALUES
+('Apple', '🍎', 1.25, 100), ('Banana', '🍌', 0.75, 100),
+('Orange', '🍊', 1.50, 100), ('Cherries', '🍒', 3.00, 50);
+INSERT INTO orders(owner_id, cash, tax_rate, subtotal, tax, total)
+SELECT id, TRUE, 0.05, 4.00, 0.20, 4.20 FROM users WHERE name = 'customer';
+INSERT INTO items(order_id, product_id, quantity, unit_price)
+SELECT o.id, p.id, 2, p.price FROM orders o CROSS JOIN products p WHERE p.name IN ('Apple', 'Banana');
 COMMIT;

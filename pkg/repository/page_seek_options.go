@@ -8,6 +8,8 @@ type PageSeekOptions struct {
 	StartId uint `json:"startid"`
 	// The direction to move away from the starting Id.
 	Direction string `json:"direction"`
+	// OwnerID scopes order queries before counting or pagination; nil means all owners.
+	OwnerID *uint `json:"-"`
 }
 
 const (

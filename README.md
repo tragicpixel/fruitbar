@@ -1,113 +1,98 @@
-![Fruitbar Logo](fruitbar_logo.jpg)
+# Fruitbar
 
-What is Fruitbar?
-=================
-Fruitbar allows you to place and manage delicious orders of fruit.
+Fruitbar is a small CRUD portfolio project: manage fruit products, user accounts, and orders using Go, React, and PostgreSQL.
 
-Fruitbar is a **data entry web application** designed under a **micro-service architecture** using **Go** for the backend and **ReactJS** for the frontend. Under the hood, it uses **Docker** for containerization and **Postgres** for the database. It utilizes a **multi-stage build pipeline** with **Jenkins** as the CI/CD tool. It also provides scripts to generate **OpenAPI (2.0)** specs and **godoc**s.
+The focus is straightforward data entry with tested authorization, validation, and database behavior. Payments are simulated. Stock is an editable product attribute, not an inventory reservation system.
 
-**It is meant to be a sample project for my resume.** The idea here is to present the same kind of POC a senior engineer might deliver, for whatever project.
+## Run the demo
 
-Feature Highlights
-------------------
-- CRUD operations on user accounts, products, and orders
-- User accounts with secure password storage
-- Authorization via JWT
-- Machine-readable logging
-- A health check endpoint for every service
-- Generate documentation with a single command
-- Test, build, and deploy with a single command
-- Integration with Jenkins for CI/CD
-- ?% unit test coverage (>80%)
-- Database pre-seeded with data
+Requires Docker with Compose and Node.js 24.15+ (or 26+) for the configuration helper.
 
-Architecture
-============
-![Architecture Diagram](fruitbar_archdiagram.jpg)
+```sh
+node scripts/setup-env.mjs
+docker compose up --build -d --wait
+```
 
-Services:
----------
-- **Users API**: CRUD operations on user accounts, user authorization
-- **Products API**: CRUD operations on products (i.e. the various fruits for sale)
-- **Orders API**: CRUD operations on orders (i.e. an order of fruit)
-- **Fruitbar UI**: Web interface
-- **Database**: Data repository
+Open **http://localhost:3000**. The first startup creates a fresh database with four products, one sample order, and these demo accounts:
 
-API docs: [Link to OpenAPI 2.0 documentation]()
-Thunderclient (built-in to MS visual studio/VS code) API tests: [Link to thunderclient tests]()
+| Username | Password | Access |
+| --- | --- | --- |
+| admin | DemoAdmin1! | Manage users, products, and all orders |
+| employee | DemoEmployee1! | Read products and manage all orders |
+| customer | DemoCustomer1! | Read products and manage their own orders |
 
-### Usage instructions
-1. Create a new customer account for yourself (create user API or via web UI)
-2. Log in using your new account (user API or web UI) OR use one of the pre-existing credentials:
-	- username: **admin** password: **admin** (admin role)
-	- username: **employee** password: **employee** (employee role)
-	- username: **customer** password: **customer** (customer role)
-3. Perform your desired operations (orders, products API or web UI)
+The setup helper creates an ignored `.env` with random database credentials and a JWT secret; it never overwrites an existing file. See [.env.example](.env.example) for the configuration keys.
 
-#### Brief explanation of user roles:
-- admin
-	- perform any operation on users/products/orders
-- employee
-	- perform any operation on orders you own AND any customer order
-	- perform any operation on your user account AND any customer user account
-	- read the list of products
-- customer
-	- perform any operation on orders you own
-	- perform any operation on your user account
-	- read the list of products
+Stop with `docker compose down`. Database data remains in the `fruitbar-demo-v2` volume. This volume is separate from the original project's `sqldb-data` volume. The schema bootstrap script is for a **new database**; it intentionally does not upgrade or erase an older database.
 
-Deployment
-----------
-The deployment is managed via Jenkins. (jenkins stuff here) The scripts themselves are in the Makefile.
+## Try the CRUD flows
 
-### Usage instructions
-- Run tests: `make test`
-- Build the application: `make build`
-- Run the application: `make run`
-- Stop the application: `make stop`
+1. Log in as admin and create a product and a customer account.
+2. Edit the product, including changing its stock to zero; reload to confirm persistence.
+3. Create an order, add/remove products, change quantities, and save it.
+4. Log in as the customer and view/create/edit/delete only that customer's orders.
+5. Delete an order, then delete any now-unreferenced test product or user.
 
-Code
-----
-### Packages
-- driver: Connection to the actual data repository (in this case, postgres)
-- handler: Handle incoming HTTP requests to perform operations on data
-- models: Models of the various data types handled by the system
-- repository: Implement the various operations on data (in this case, postgres, but could swap it out for anything using the provided interfaces)
-- service: Services that host endpoints for the http handlers and health check
-- utils: Various utilities utilized by multiple other packages
+Deleting a product or user referenced by an order returns a conflict instead of silently destroying order history. An admin cannot delete their own account. User management is admin-only; there is no public sign-up flow.
 
-[Coding style guide for the project](style_guide.md)
+## Local development
 
-Design Decisions
-================
-Key Decisions
--------------
-- Write the backend in Golang: development in golang is fast, less error-prone than writing in a lower-level languages, and performant! Go is also popular enough that a replacement developer could be found if needed.
-- Write the frontend in ReactJS: development is fast and it is popular-enough that a replacement developer could be found if needed.
-- Use a JSON API for all operations following the [Google JSON Style Guide](https://google.github.io/styleguide/jsoncstyleguide.xml): Easy for consumers to deal with, flexible for developers to deal with, and best of all--human readable.
-	- Does not implement the JSON PATCH API but supports partial updates via the 'fields' parameter in PUT requests. (http://jsonpatch.com/)
-- Generate machine-readable logging in JSON: easy to plug it into your ELK stack.
-	- Logs whenever there is HTTP traffic to any endpoint (track activity)
-	- Logs whenever any database operation is performed (track database calls)
-	- Logs whenever any operation on the data set is completed
-	- Logs a few other informational calls (service startup, etc.)
-	- (you don't want to log too much!)
-- Use Gorm as the ORM system: reduces boilerplate and gives us a lot of easy and optimized databaase operations, with less code! (and no writing SQL)
-- Implement a health check for each API service and the web UI: easy to plug it into your enterprise monitoring solution.
+Requires Go 1.26+, Node.js 24.15+ (or 26+), and a fresh PostgreSQL 14+ database. The provided Compose database uses PostgreSQL 17.
 
-Room for improvement
---------------------
-In the real world, sometimes features are simply out-of-scope, but it is still important to recognize what could be improved in the future.
+```sh
+node scripts/setup-env.mjs
+docker compose up -d --wait sqldb
+cd fruitbar-ui
+npm ci
+cd ..
+node scripts/dev.mjs
+```
 
-### Features
-- Generate OpenAPI 3.0 spec (it's the future)
-- Audit trail with username/timestamp for operations on data
-- Undelete capability utilizing "soft deletes" and a database stored procedure to archive (delete or move to another table) data that is too old
+The development script reads `.env`, builds and starts the three Go APIs, and starts Vite on port 3000. Ctrl+C stops the processes it started. The database remains running until stopped separately.
 
-### Implementation details
-- Use zerolog instead of logrus: better performance
-- Use a more sophisticated permissions system instead of simple roles: easier for admins to customize how the system will be used.
-- Implement the JSON PATCH API (perhaps using this still well-maintained json-patch library (https://github.com/evanphx/json-patch)): a more complete and maintainable way of performing partial updates to data
-- Use (forgot name) to automatically generate JSON annotation values instead of relying on hardcoding them or writing custom Marshal functions: more maintainable in the long-term
-- Implement multi-threading in the HTTP handlers: improved performance
-- Use Go generics (VERY recently released in Go 1.18): reduced boilerplate in the code
+For a local PostgreSQL installation instead of Docker, create an empty database, load [database/create_and_init.sql](database/create_and_init.sql) with `psql -v ON_ERROR_STOP=1 -f`, and set the matching connection values in `.env`. Runtime services never drop or recreate tables.
+
+## Tests and builds
+
+```sh
+go vet -mod=mod ./...
+go test -mod=mod ./...
+cd fruitbar-ui
+npm test
+npm run build
+```
+
+Alternatively, `make test` runs backend and frontend checks, and `make build` compiles the APIs and builds the UI after `npm ci`.
+
+PostgreSQL integration tests run when `FRUITBAR_TEST_DATABASE_URL` is set to a PostgreSQL connection URL. They create unique schemas and remove only those schemas afterward. Use a dedicated test database with permission to create schemas.
+
+PowerShell example:
+
+```powershell
+$env:FRUITBAR_TEST_DATABASE_URL='postgres://testuser:testpassword@localhost:5432/fruitbar_test?sslmode=disable'
+go test -mod=mod ./...
+```
+
+Without that variable, database tests are explicitly skipped. Unit tests still run. Tests cover authorization, invalid requests, JWT validation, password handling, zero-value updates, transactional rollback, pricing, pagination, and browser CRUD interactions.
+
+[GitHub Actions](.github/workflows/ci.yml) runs Go vet/tests with PostgreSQL, frontend tests/build, and a fresh Compose startup with HTTP health checks. No coverage percentage or successful remote CI run is claimed here.
+
+## API and design
+
+[OpenAPI contract](docs/openapi.yaml) describes all routes. Browser requests use `/api/users`, `/api/products`, and `/api/orders`; Vite or nginx forwards them to the relevant Go service. The three APIs share one PostgreSQL database. This preserves the original service layout without adding infrastructure.
+
+- Admins manage users/products. Employees manage orders. Customers are restricted to their own orders, including paginated queries.
+- Passwords are bcrypt hashed and omitted from API responses. Blank passwords on account updates preserve the existing hash.
+- JWTs require a runtime secret, expire after 24 hours by default, and validate algorithm, issuer, and claims. Deleted accounts or changed roles invalidate existing tokens. The browser clears its token on logout or an unauthorized response.
+- Orders accept product IDs, quantities, an owner, and cash/mock payment. The server owns the 5% demo tax rate and all totals. Calculations sum integer cents and round tax once; saved line prices are retained when editing an existing order.
+- Order and item writes are transactional. Foreign keys and application checks protect references. Deletes are permanent; there is no undelete subsystem.
+- Updates reject unsupported fields, preserve intentional zero values, and return the stored record. Validation errors are JSON responses rather than panics.
+- API lists use ordered ID cursors and `Content-Range`; the UI has next/previous controls and explicit refresh.
+- Go services use structured logs, request deadlines, graceful shutdown, and database readiness endpoints. Logs exclude passwords, tokens, and card details.
+- Container images separate build tools from runtime. The browser and API use the same origin. Compose exposes the demo only on localhost.
+
+The code is organized into `cmd` entry points, `pkg/service` routing, `pkg/handler` HTTP behavior, `pkg/models` validation, `pkg/repository` persistence, and `fruitbar-ui/src` browser code.
+
+## Scope and remaining options
+
+This is a local CRUD demo, not a payment or fulfillment platform. It does not implement real payment processing, stock reservations, audit history, rate limiting, soft deletion, public registration, or configurable permissions. Those are optional product decisions rather than prerequisites for this sample. A single Go binary could replace the three processes if deployment simplicity becomes more useful than demonstrating their separation.

@@ -2,6 +2,9 @@ package postgres
 
 import (
 	"errors"
+	"fmt"
+	"os"
+	"strconv"
 
 	"github.com/tragicpixel/fruitbar/pkg/utils"
 )
@@ -13,6 +16,7 @@ type PostgresConnectionConfig struct {
 	Database string
 	Username string
 	Password string
+	SSLMode  string
 }
 
 const (
@@ -38,6 +42,10 @@ func NewPostgresConnectionConfigFromEnv() (*PostgresConnectionConfig, error) {
 	if err != nil {
 		return nil, errors.New("Failed to set database port: " + err.Error())
 	}
+	portNumber, err := strconv.Atoi(port)
+	if err != nil || portNumber < 1 || portNumber > 65535 {
+		return nil, fmt.Errorf("FRUITBAR_DB_PORT must be between 1 and 65535")
+	}
 	database, err := utils.GetEnv(databaseDBNameEnv)
 	if err != nil {
 		return nil, errors.New("Failed to set database database name: " + err.Error())
@@ -56,5 +64,6 @@ func NewPostgresConnectionConfigFromEnv() (*PostgresConnectionConfig, error) {
 		Database: database,
 		Username: username,
 		Password: password,
+		SSLMode:  os.Getenv("FRUITBAR_DB_SSLMODE"),
 	}, nil
 }

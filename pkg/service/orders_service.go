@@ -6,7 +6,7 @@ import (
 	"github.com/tragicpixel/fruitbar/pkg/handler"
 	"github.com/tragicpixel/fruitbar/pkg/models"
 	"github.com/tragicpixel/fruitbar/pkg/utils/cors"
-	"github.com/tragicpixel/fruitbar/pkg/utils/json"
+
 	"github.com/tragicpixel/fruitbar/pkg/utils/log"
 
 	"errors"
@@ -127,7 +127,7 @@ func NewOrdersService(config *OrdersServiceConfig) (*OrdersService, error) {
 		return nil, fmt.Errorf("failed to set up the orders service database: %s", err.Error())
 	}
 
-	s.Handler = handler.NewOrderHandler(db)
+	s.Handler = handler.NewOrderHandler(db, config.SalesTaxPercent)
 	s.UserHandler = handler.NewUserHandler(db)
 	s.Router = s.NewOrdersServiceRouter(db)
 	s.Port = config.Port
@@ -141,172 +141,23 @@ func (s *OrdersService) NewOrdersServiceRouter(db *driver.DB) *mux.Router {
 	r := mux.NewRouter()
 
 	r.HandleFunc(ordersAPIBaseRoute, cors.SendPreflightHeaders(s.getOrdersEndpointOptions(), nil)).Methods(http.MethodOptions)
-	// swagger:operation POST /orders/ orders createOrder
-	//
-	// Create a new order.
-	//
-	// ---
-	// parameters:
-	// - name: order
-	//   in: body
-	//   description: New order to create. Id, CreatedAt, DeletedAt, UpdatedAt fields will be ignored.
-	//   required: true
-	//   "$ref": "#/definitions/order"
-	// security:
-	// - bearer: []
-	// responses:
-	//   '201':
-	//     description: Successfully created an order.
-	//     "$ref": "#/responses/jsonResponse"
-	//     examples:
-	//       application/json: { "ok": 2 }
-	//   '400':
-	//     description: Invalid request.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '401':
-	//     description: Not authorized.
-	//   '403':
-	//     description: No authorization header provided.
-	//   '405':
-	//     description: HTTP method not allowed.
-	//   '413':
-	//     description: Request body too large.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '500':
-	//     description: Internal server error.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(ordersCreateAPIRoute, s.getCreateAPIHandler()).Methods(s.getCreateAPIOptions().AllowedMethods...)
-	// swagger:operation GET /orders/ orders getOrder
-	//
-	// Get an order by ID, or a paginated listing of all orders.
-	//
-	// ---
-	// parameters:
-	// - name: id
-	//   in: query
-	//   description: id of order to retrieve.
-	//   required: false
-	//   schema:
-	//     type: int
-	// security:
-	// - bearer: []
-	// responses:
-	//   '200':
-	//     description: Successfully retrieved an order.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(ordersReadAPIRoute, s.getReadAPIHandler()).Methods(s.getReadAPIOptions().AllowedMethods...)
-	// swagger:operation PUT /orders/ orders updateOrder
-	//
-	// Update an existing order.
-	//
-	// ---
-	// parameters:
-	// - name: order
-	//   in: body
-	//   description: Order fields to update. CreatedAt, DeletedAt, UpdatedAt fields will be ignored.
-	//   required: true
-	//   schema:
-	//     $ref: "#/definitions/order"
-	// security:
-	// - bearer: []
-	// responses:
-	//   '200':
-	//     description: Successfully updated an existing order.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '400':
-	//     description: Invalid request.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '401':
-	//     description: Not authorized.
-	//   '403':
-	//     description: No authorization header provided.
-	//   '405':
-	//     description: HTTP method not allowed.
-	//   '413':
-	//     description: Request body too large.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '500':
-	//     description: Internal server error.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(ordersUpdateAPIRoute, s.getUpdateAPIHandler()).Methods(s.getUpdateAPIOptions().AllowedMethods...)
-	// swagger:operation DELETE /orders/ orders deleteOrder
-	//
-	// Delete an existing order.
-	//
-	// ---
-	// parameters:
-	// - name: id
-	//   in: query
-	//   description: id of order to delete.
-	//   required: true
-	//   schema:
-	//     type: int
-	// security:
-	// - bearer: []
-	// responses:
-	//   '204':
-	//     description: Successfully deleted an existing order.
-	//   '400':
-	//     description: Invalid request.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '401':
-	//     description: Not authorized.
-	//   '403':
-	//     description: No authorization header provided.
-	//   '405':
-	//     description: HTTP method not allowed.
-	//   '413':
-	//     description: Request body too large.
-	//     "$ref": "#/responses/jsonResponse"
-	//   '500':
-	//     description: Internal server error.
-	//     "$ref": "#/responses/jsonResponse"
 	r.HandleFunc(ordersDeleteAPIRoute, s.getDeleteAPIHandler()).Methods(s.getDeleteAPIOptions().AllowedMethods...)
-	// swagger:operation GET /orders/page-max-record-limit orders getPageMaxRecordLimit
-	//
-	// Returns an integer that is the maximum number of records that can be returned in one page.
-	//
-	// ---
-	// responses:
-	//   '200':
-	//     description: The page max records limit was returned successfully.
-	r.HandleFunc(ordersHealthAPIRoute, s.getPageMaxRecordLimitAPIHandler()).Methods(s.getPageMaxRecordLimitAPIOptions().AllowedMethods...)
-	// swagger:operation GET /orders/health orders checkHealth
-	//
-	// Checks the health of the service.
-	//
-	// ---
-	// responses:
-	//   '200':
-	//     description: The health check was completed.
-	//     "$ref": "#/responses/healthCheckResponse"
+	r.HandleFunc(ordersPageMaxRecordLimitAPIRoute, s.getPageMaxRecordLimitAPIHandler()).Methods(s.getPageMaxRecordLimitAPIOptions().AllowedMethods...)
 	r.HandleFunc(ordersHealthAPIRoute, s.getHealthCheckAPIHandler()).Methods(s.getHealthCheckAPIOptions().AllowedMethods...)
 
 	return r
 }
 
-// CheckHealth checks the health of the data entry service and writes a response in JSON to the user.
-// Always returns HTTP Status OK, even if the health check fails.
+// CheckHealth reports database readiness.
 func (s *OrdersService) CheckHealth(w http.ResponseWriter, r *http.Request) {
-	var err error
-	log.Info("Checking orders service health...")
-	db, err := s.DB.Postgres.DB()
-	if err != nil {
-		log.Error("orders service health check failed: Error getting SQLDB from gorm DB: " + err.Error())
-		json.WriteResponse(w, http.StatusOK, map[string]bool{"ok": false})
-	} else {
-		if err = db.Ping(); err != nil {
-			log.Error("orders service health check failed: error pinging the database: " + err.Error())
-			json.WriteResponse(w, http.StatusOK, map[string]bool{"ok": false})
-		} else {
-			log.Info("orders service health check passed")
-			json.WriteResponse(w, http.StatusOK, map[string]bool{"ok": true})
-		}
-	}
+	checkHealth(s.DB, w, r)
 }
 
 // SetupOrdersServiceDB checks that the database schema is ready for the authentication service.
-// If init is true, will create the tables if they do not already exist.
+// The init argument is retained for compatibility; runtime startup never changes the schema.
 func setupOrdersServiceDB(db *driver.DB, init bool) error {
 	log.Info("Setting up the orders service database...")
 	err := pgdriver.SetupTables(db, &models.Order{}, init)

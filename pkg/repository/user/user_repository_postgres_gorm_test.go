@@ -1,0 +1,109 @@
+package user
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/tragicpixel/fruitbar/pkg/models"
+	"github.com/tragicpixel/fruitbar/pkg/repository"
+	"github.com/tragicpixel/fruitbar/pkg/repository/testdb"
+	"gorm.io/gorm"
+)
+
+func TestUserUpdatePreservesPasswordAndReturnsPersistedFields(t *testing.T) {
+	db := testdb.Open(t)
+	repo := &PostgresUserRepo{DB: db}
+	user := models.User{Name: "before", Role: "customer", Password: "existing-hash"}
+	if _, err := repo.Create(&user); err != nil {
+		t.Fatal(err)
+	}
+	changed := models.User{Model: gorm.Model{ID: user.ID}, Name: "after", Role: "employee"}
+	saved, err := repo.Update(&changed, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Name != "after" || saved.Role != "employee" || saved.Password != "existing-hash" || saved.CreatedAt.IsZero() {
+		t.Fatalf("bad persisted user: id=%d name=%q role=%q", saved.ID, saved.Name, saved.Role)
+	}
+	// Invalid fields must fail even when the repository is called without a handler.
+	if _, err := repo.Update(&changed, []string{"id"}); err == nil {
+		t.Fatal("unexpected field accepted")
+	}
+	// A database error must propagate instead of returning the earlier nil lookup error.
+	if err := db.Exec("ALTER TABLE users ADD CONSTRAINT reject_admin CHECK (role <> 'admin')").Error; err != nil {
+		t.Fatal(err)
+	}
+	changed.Role = "admin"
+	if _, err := repo.Update(&changed, []string{"role"}); err == nil {
+		t.Fatal("database rejection was swallowed")
+	}
+	saved, err = repo.GetByID(user.ID)
+	if err != nil || saved.Role != "employee" {
+		t.Fatalf("failed update modified user: %v", err)
+	}
+}
+
+func TestDuplicateUserNamesAndOwnedOrders(t *testing.T) {
+	db := testdb.Open(t)
+	repo := &PostgresUserRepo{DB: db}
+	owner := models.User{Name: "owner", Role: "customer", Password: "hash"}
+	other := models.User{Name: "other", Role: "customer", Password: "hash"}
+	if _, err := repo.Create(&owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Create(&other); err != nil {
+		t.Fatal(err)
+	}
+	duplicate := models.User{Name: "owner", Role: "customer", Password: "hash"}
+	if _, err := repo.Create(&duplicate); !errors.Is(err, ErrUsernameExists) {
+		t.Fatalf("duplicate insert error: %v", err)
+	}
+	other.Name = owner.Name
+	if _, err := repo.Update(&other, []string{"name"}); !errors.Is(err, ErrUsernameExists) {
+		t.Fatalf("duplicate rename error: %v", err)
+	}
+	order := models.Order{OwnerID: owner.ID}
+	if err := db.Create(&order).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Delete(owner.ID); !errors.Is(err, ErrUserHasOrders) {
+		t.Fatalf("owned orders not protected: %v", err)
+	}
+	if _, err := repo.GetByID(owner.ID); err != nil {
+		t.Fatalf("protected owner was removed: %v", err)
+	}
+	if err := repo.Delete(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.GetByID(other.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("unreferenced user not deleted: %v", err)
+	}
+}
+
+func TestUserPaginationReturnsNearestRowsInStableOrder(t *testing.T) {
+	db := testdb.Open(t)
+	repo := &PostgresUserRepo{DB: db}
+	users := []models.User{
+		{Name: "a", Role: "customer"}, {Name: "b", Role: "customer"}, {Name: "c", Role: "customer"}, {Name: "d", Role: "customer"}, {Name: "e", Role: "customer"},
+	}
+	if err := db.Create(&users).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Delete(users[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	page, err := repo.Fetch(&repository.PageSeekOptions{Direction: repository.SeekDirectionBefore, StartId: users[4].ID, RecordLimit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 2 || page[0].ID != users[2].ID || page[1].ID != users[3].ID {
+		t.Fatal("backward page did not return nearest previous rows in ascending order")
+	}
+	page, err = repo.Fetch(&repository.PageSeekOptions{Direction: repository.SeekDirectionAfter, StartId: users[2].ID, RecordLimit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 2 || page[0].ID != users[3].ID || page[1].ID != users[4].ID {
+		t.Fatal("forward page out of order")
+	}
+}

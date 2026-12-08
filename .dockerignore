@@ -1,0 +1,9 @@
+.git
+vendor
+fruitbar-ui/node_modules
+fruitbar-ui/build
+fruitbar-ui/dist
+*.log
+*.exe
+.env
+.tmp

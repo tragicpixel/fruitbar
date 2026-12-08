@@ -2,139 +2,79 @@ package log
 
 import (
 	"bytes"
-	"fmt"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
 	"github.com/sirupsen/logrus"
 )
 
-func TestSetupLogger_logger(t *testing.T) {
-	logger = nil
-	conf := LoggerConfig{
-		Level: InfoLevel,
+func TestSetupLoggerWritesJSONToConfiguredFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.log")
+	if err := SetupLogger(LoggerConfig{Level: InfoLevel, Format: JSONFormat, OutputFiles: []string{path}}); err != nil {
+		t.Fatal(err)
 	}
-	if err := SetupLogger(conf); err != nil {
-		t.Errorf("error setting up logger: %s", err.Error())
+	t.Cleanup(func() { _ = SetupLogger(LoggerConfig{Level: InfoLevel, WriteToStdOut: true}) })
+	Info("configured output")
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if getLogger().Level != logrus.Level(InfoLevel) {
-		t.Errorf("expected log level to be %s got %s", logrus.InfoLevel, getLogger().Level)
+	var entry map[string]interface{}
+	if err := json.Unmarshal(content, &entry); err != nil {
+		t.Fatalf("invalid JSON log: %v", err)
 	}
-
-	// TODO: how to test log format?
-	/*
-		loggerConfig.Format = TextFormat
-		SetupLogger(loggerConfig)
-		expected := &logrus.TextFormatter{}
-		if getLogger().Formatter != expected {
-			t.Errorf("expected formatter to be %+v got %+v", &logrus.TextFormatter{}, getLogger().Formatter)
-		}
-	*/
-
-	conf = LoggerConfig{
-		ReportCaller: true,
+	if entry["msg"] != "configured output" || entry["level"] != "info" {
+		t.Fatalf("wrong entry: %v", entry)
 	}
-	if err := SetupLogger(conf); err != nil {
-		t.Errorf("error setting up logger: %s", err.Error())
-	}
-	if getLogger().ReportCaller == false {
-		t.Errorf("expected ReportCaller to be %t got %t", true, getLogger().ReportCaller)
-	}
-
-	// TODO: test write output to file
 }
 
-func TestWriteMsgAllLevels_logger(t *testing.T) {
-	logger = nil
+func TestSetupLoggerRequiresOutput(t *testing.T) {
+	if err := SetupLogger(LoggerConfig{Level: InfoLevel}); err == nil {
+		t.Fatal("expected missing-output error")
+	}
+	if err := SetupLogger(LoggerConfig{Level: InfoLevel, Format: 99, WriteToStdOut: true}); err == nil {
+		t.Fatal("expected invalid-format error")
+	}
+}
+
+func TestLogLevelFiltersAndPanic(t *testing.T) {
 	var buf bytes.Buffer
-	getLogger().SetOutput(&buf)
-	getLogger().SetFormatter(&logrus.TextFormatter{DisableTimestamp: true})
-	testMsg := "test"
-
-	SetLogLevel(TraceLevel)
-	expectedMsg := "level=trace msg=" + testMsg + "\n"
-	Trace(testMsg)
-	if buf.String() != expectedMsg {
-		t.Errorf("expected '%s' got '%s'", expectedMsg, buf.String())
-	}
-	buf.Reset()
-
-	SetLogLevel(DebugLevel)
-	expectedMsg = "level=debug msg=" + testMsg + "\n"
-	Debug(testMsg)
-	if buf.String() != expectedMsg {
-		t.Errorf("expected '%s' got '%s'", expectedMsg, buf.String())
-	}
-	buf.Reset()
-
-	SetLogLevel(InfoLevel)
-	expectedMsg = "level=info msg=" + testMsg + "\n"
-	Info(testMsg)
-	if buf.String() != expectedMsg {
-		t.Errorf("expected '%s' got '%s'", expectedMsg, buf.String())
-	}
-	buf.Reset()
-
+	logger := getLogger()
+	logger.SetOutput(&buf)
+	logger.SetFormatter(&logrus.TextFormatter{DisableTimestamp: true})
 	SetLogLevel(WarnLevel)
-	expectedMsg = "level=warning msg=" + testMsg + "\n"
-	Warn(testMsg)
-	if buf.String() != expectedMsg {
-		t.Errorf("expected '%s' got '%s'", expectedMsg, buf.String())
+	Info("hidden")
+	Error("visible")
+	if bytes.Contains(buf.Bytes(), []byte("hidden")) || !bytes.Contains(buf.Bytes(), []byte("visible")) {
+		t.Fatalf("level filtering failed: %q", buf.String())
 	}
-	buf.Reset()
-
-	SetLogLevel(ErrorLevel)
-	expectedMsg = "level=error msg=" + testMsg + "\n"
-	Error(testMsg)
-	if buf.String() != expectedMsg {
-		t.Errorf("expected '%s' got '%s'", expectedMsg, buf.String())
-	}
-	buf.Reset()
-
-	SetLogLevel(PanicLevel)
-	expectedMsg = "level=panic msg=" + testMsg + "\n"
 	defer func() {
-		if err := recover(); err != nil {
-			t.Errorf("error recovering from panic: %s", err)
+		if recover() == nil {
+			t.Error("Panic should panic after logging")
 		}
-		if buf.String() != expectedMsg {
-			t.Errorf("expected '%s' got '%s'", expectedMsg, buf.String())
+		if !bytes.Contains(buf.Bytes(), []byte("panic entry")) {
+			t.Error("panic message was not written")
 		}
 	}()
-	Panic(testMsg)
-	buf.Reset()
-
-	// TODO: how to test fatal level log write (?)
+	Panic("panic entry")
 }
 
-// TestMultiRoutineAccess_logger tests that multiple goroutines are able to write log messages without creating multiple instances of logger.
-func TestMultiRoutineAccess_logger(t *testing.T) {
-	logger = nil
-	var lock sync.Mutex
-	loggerAddrs := make([]string, 0)
-	var wgroup sync.WaitGroup
-
-	for i := 0; i < 10; i++ {
-		wgroup.Add(1)
-		go func(index int) {
-			defer wgroup.Done()
-
-			log := getLogger()
-			lock.Lock()
-			loggerAddrs = append(loggerAddrs, fmt.Sprintf("%p", log))
-			lock.Unlock()
-			log.Info(fmt.Sprintf("This is a log entry from [%v]", index))
-		}(i)
+func TestConcurrentLoggerAccess(t *testing.T) {
+	var workers sync.WaitGroup
+	instances := make(chan *logrus.Logger, 20)
+	for i := 0; i < 20; i++ {
+		workers.Add(1)
+		go func() { defer workers.Done(); instances <- getLogger() }()
 	}
-	wgroup.Wait()
-
-	if len(loggerAddrs) == 0 {
-		t.Fatalf("expected at least one message")
-	}
-	origAddr := loggerAddrs[0]
-	for i := 1; i < len(loggerAddrs); i++ {
-		if origAddr != loggerAddrs[i] {
-			t.Errorf("expected all logger references to share the same memory address")
+	workers.Wait()
+	close(instances)
+	first := getLogger()
+	for instance := range instances {
+		if instance != first {
+			t.Fatal("multiple logger instances")
 		}
 	}
 }

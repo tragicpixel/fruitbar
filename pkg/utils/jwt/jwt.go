@@ -2,7 +2,10 @@ package jwt
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
 
 	"github.com/tragicpixel/fruitbar/pkg/models"
@@ -10,41 +13,47 @@ import (
 )
 
 const (
-	SECRET_KEY           = "verysecretkey"
 	ISSUER               = "fruitbar"
 	JWT_EXPIRATION_HOURS = 24
 )
 
-func GetSecretAuthToken() models.JwtWrapper {
-	return models.JwtWrapper{
-		SecretKey: SECRET_KEY,
-		Issuer:    ISSUER,
+// LoadConfig rejects missing/weak secrets instead of falling back to a public key.
+func LoadConfig() (models.JwtWrapper, error) {
+	secret := os.Getenv("FRUITBAR_JWT_SECRET")
+	if len(secret) < 32 || strings.TrimSpace(secret) == "" {
+		return models.JwtWrapper{}, errors.New("FRUITBAR_JWT_SECRET must contain at least 32 bytes")
 	}
+	hours := int64(JWT_EXPIRATION_HOURS)
+	if value := os.Getenv("FRUITBAR_JWT_EXPIRATION_HOURS"); value != "" {
+		parsed, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || parsed < 1 || parsed > 8760 {
+			return models.JwtWrapper{}, errors.New("FRUITBAR_JWT_EXPIRATION_HOURS must be an integer from 1 to 8760")
+		}
+		hours = parsed
+	}
+	return models.JwtWrapper{SecretKey: secret, Issuer: ISSUER, ExpirationHours: hours}, nil
 }
 
 func GetTokenFromAuthHeader(auth string) (string, error) {
-	token := strings.Split(auth, "Bearer ")
-	if len(token) != 2 {
-		return "", errors.New("incorrect format of authorization token")
-	} else {
-		auth = strings.TrimSpace(token[1])
-		return auth, nil
+	parts := strings.Fields(auth)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return "", errors.New("expected Authorization: Bearer <token>")
 	}
+	return parts[1], nil
 }
 
-func GetTokenClaims(r *http.Request, jwtRepo repository.Jwt) (tokenClaims *models.JwtClaim, err error) {
-	auth := r.Header.Get("Authorization")
-	if auth == "" {
-		return tokenClaims, errors.New("no authorization header provided")
-	}
-	authToken, err := GetTokenFromAuthHeader(auth)
+func GetTokenClaims(r *http.Request, jwtRepo repository.Jwt) (*models.JwtClaim, error) {
+	token, err := GetTokenFromAuthHeader(r.Header.Get("Authorization"))
 	if err != nil {
-		return tokenClaims, err
+		return nil, err
 	}
-	authReal := GetSecretAuthToken()
-	tokenClaims, err = jwtRepo.ValidateToken(&authReal, authToken)
+	config, err := LoadConfig()
 	if err != nil {
-		return tokenClaims, errors.New("secretKey and/or Issuer wrong")
+		return nil, err
 	}
-	return tokenClaims, nil
+	claims, err := jwtRepo.ValidateToken(&config, token)
+	if err != nil {
+		return nil, fmt.Errorf("invalid authorization token: %w", err)
+	}
+	return claims, nil
 }

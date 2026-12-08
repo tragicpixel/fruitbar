@@ -1,83 +1,68 @@
-// Package JWT provides implementations of a JWT repository.
 package jwt
 
 import (
 	"errors"
-	"fmt"
+	"strconv"
 	"time"
 
-	jwt "github.com/dgrijalva/jwt-go"
+	jwt "github.com/golang-jwt/jwt/v5"
 	"github.com/tragicpixel/fruitbar/pkg/models"
+	"github.com/tragicpixel/fruitbar/pkg/models/roles"
 	"github.com/tragicpixel/fruitbar/pkg/repository"
-	"github.com/tragicpixel/fruitbar/pkg/utils/log"
 )
 
-// JWTRepository represents a repository of JSON Web Tokens.
 type JWTRepository struct{}
 
-// NewJWTRepository creates a new JWT repository.
-func NewJWTRepository() repository.Jwt {
-	return &JWTRepository{}
+func NewJWTRepository() repository.Jwt { return &JWTRepository{} }
+
+func validateConfig(j *models.JwtWrapper) error {
+	if j == nil || len(j.SecretKey) < 32 || j.Issuer == "" || j.ExpirationHours < 1 || j.ExpirationHours > 8760 {
+		return errors.New("invalid JWT configuration")
+	}
+	return nil
 }
 
-func (r *JWTRepository) GenerateToken(j *models.JwtWrapper, u *models.User) (signedToken string, err error) {
-	claims := &models.JwtClaim{
-		StandardClaims: jwt.StandardClaims{
-			ExpiresAt: time.Now().Local().Add(time.Hour * time.Duration(j.ExpirationHours)).Unix(),
+func (r *JWTRepository) GenerateToken(j *models.JwtWrapper, u *models.User) (string, error) {
+	if err := validateConfig(j); err != nil {
+		return "", err
+	}
+	if u == nil || u.ID == 0 || roles.IsValid(u.Role) != nil {
+		return "", errors.New("invalid token user")
+	}
+	now := time.Now()
+	claims := models.JwtClaim{
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour * time.Duration(j.ExpirationHours))),
+			IssuedAt:  jwt.NewNumericDate(now),
 			Issuer:    j.Issuer,
+			Subject:   strconv.FormatUint(uint64(u.ID), 10),
 		},
-		UserID:   u.ID,
-		UserName: u.Name,
-		UserRole: u.Role,
+		UserID: u.ID, UserName: u.Name, UserRole: u.Role,
 	}
-	log.Info(fmt.Sprintf("Generated token with user id %d and role %s", claims.UserID, claims.UserRole))
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	signedToken, err = token.SignedString([]byte(j.SecretKey))
-	if err != nil {
-		return
-	}
-	return
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(j.SecretKey))
 }
 
-func (r *JWTRepository) ValidateToken(j *models.JwtWrapper, signedToken string) (claims *models.JwtClaim, err error) {
-	token, err := jwt.ParseWithClaims(
-		signedToken,
-		&models.JwtClaim{},
-		func(token *jwt.Token) (interface{}, error) {
-			return []byte(j.SecretKey), nil
-		},
-	)
+func (r *JWTRepository) ValidateToken(j *models.JwtWrapper, signedToken string) (*models.JwtClaim, error) {
+	if err := validateConfig(j); err != nil {
+		return nil, err
+	}
+	claims := &models.JwtClaim{}
+	token, err := jwt.ParseWithClaims(signedToken, claims, func(token *jwt.Token) (interface{}, error) {
+		return []byte(j.SecretKey), nil
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithIssuer(j.Issuer), jwt.WithExpirationRequired(), jwt.WithIssuedAt())
 	if err != nil {
-		return
+		return nil, err
 	}
-	claims, ok := token.Claims.(*models.JwtClaim)
-	if !ok {
-		err = errors.New("couldn't parse claims")
-		return
+	if !token.Valid || claims.UserID == 0 || roles.IsValid(claims.UserRole) != nil || claims.Subject != strconv.FormatUint(uint64(claims.UserID), 10) {
+		return nil, errors.New("invalid token claims")
 	}
-	if claims.ExpiresAt < time.Now().Local().Unix() {
-		err = errors.New("JWT is expired")
-		return
-	}
-	return
+	return claims, nil
 }
 
-// same for username?
-func (r *JWTRepository) GetRole(j *models.JwtWrapper, signedToken string) (role string, err error) {
-	token, err := jwt.ParseWithClaims(
-		signedToken,
-		&models.JwtClaim{},
-		func(token *jwt.Token) (interface{}, error) {
-			return []byte(j.SecretKey), nil
-		},
-	)
+func (r *JWTRepository) GetRole(j *models.JwtWrapper, signedToken string) (string, error) {
+	claims, err := r.ValidateToken(j, signedToken)
 	if err != nil {
-		return
-	}
-	claims, ok := token.Claims.(*models.JwtClaim)
-	if !ok {
-		err = errors.New("couldn't parse claims")
-		return
+		return "", err
 	}
 	return claims.UserRole, nil
 }

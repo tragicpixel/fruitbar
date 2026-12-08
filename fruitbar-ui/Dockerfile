@@ -1,20 +1,11 @@
-FROM node:16.10.0-alpine AS dev
-
+FROM node:24-alpine AS build
 WORKDIR /app
+COPY fruitbar-ui/package*.json ./
+RUN npm ci
+COPY fruitbar-ui/ ./
+RUN npm run build
 
-ENV PATH /app/node_modules/.bin:$PATH
-
-# install app dependencies
-COPY fruitbar-ui/package.json ./
-COPY fruitbar-ui/package-lock.json ./
-RUN npm install --silent
-RUN npm install react-scripts@3.4.1 -g --silent
-# Note: --silent can cause you to miss errors, remove it from the npm installs in case of troubleshooting
-
-ADD fruitbar-ui/ ./
-
-# this should definitely be used in dev so I can test on my local machine
-EXPOSE 3000
-
-# start app
-CMD ["npm", "start"]
+FROM nginxinc/nginx-unprivileged:1.28-alpine
+COPY fruitbar-ui/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 8080

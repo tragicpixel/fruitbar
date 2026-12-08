@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 const timestamp = '2026-12-08T10:00:00Z';
 const product = { ID: 7, name: 'Apple', symbol: '🍎', price: 1.25, numInStock: 100, CreatedAt: timestamp, UpdatedAt: timestamp };
@@ -21,6 +21,16 @@ beforeEach(() => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('displays a UTF-8 JWT username with accents, CJK, and emoji in the account header', async () => {
+  const name = 'José 山田 👩🏽‍💻';
+  const bytes = new TextEncoder().encode(JSON.stringify({ UserID: 1, UserRole: 'admin', UserName: name }));
+  const payload = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  localStorage.setItem('token', JSON.stringify(`header.${payload}.signature`));
+  start('/products', () => response({ data: [] }, 200, 'products=0-0/0'));
+  await screen.findByText('No products found.');
+  expect(within(screen.getByRole('banner')).getByText(name)).toBeInTheDocument();
+});
 
 it('logs out immediately and removes the persisted session', async () => {
   start('/products', () => response({ data: [] }, 200, 'products=0-0/0'));

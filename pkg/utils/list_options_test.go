@@ -17,6 +17,8 @@ func TestListOptionsKeepOffsetFiltersAndLegacyCursorsDistinct(t *testing.T) {
 	}{
 		{"products", "", "id", "asc", "", "", 0, 1000, 0, "none", 0},
 		{"products", "offset=20&limit=21&q=+Apple%25_!+&sort=price&order=desc", "price", "desc", " Apple%_! ", "", 20, 21, 0, "none", 0},
+		{"products", "q=%2500", "id", "asc", "%00", "", 0, 1000, 0, "none", 0},
+		{"users", "q=Jos%C3%A9", "id", "asc", "José", "", 0, 1000, 0, "none", 0},
 		{"products", "after_id=9&limit=20", "id", "asc", "", "", 0, 20, 0, "after", 9},
 		{"users", "before_id=9&q=alex&role=customer&sort=id&order=asc", "id", "asc", "alex", "customer", 0, 1000, 0, "before", 9},
 		{"orders", "offset=0&limit=51&owner_id=7&sort=total&order=desc", "total", "desc", "", "", 0, 51, 7, "none", 0},
@@ -47,6 +49,7 @@ func TestListOptionsRejectInvalidOrAmbiguousParameters(t *testing.T) {
 		{"products", "sort="}, {"products", "order="}, {"products", "limit=0"},
 		{"products", "limit=1001"}, {"products", "limit=2&limit=3"},
 		{"products", "q=a&q=b"}, {"products", "q=%FF"}, {"products", "role=customer"},
+		{"products", "q=%00"}, {"users", "q=Jos%C3%A9%00"},
 		{"products", "owner_id=1"}, {"products", "unknown=1"},
 		{"users", "role=manager"}, {"users", "role="}, {"users", "sort=price"},
 		{"orders", "owner_id=0"}, {"orders", "owner_id=-1"}, {"orders", "owner_id=1.2"},

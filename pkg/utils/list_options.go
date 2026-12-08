@@ -3,6 +3,7 @@ package utils
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/tragicpixel/fruitbar/pkg/models/roles"
@@ -64,6 +65,9 @@ func GetListOptions(r *http.Request, maxLimit int, resource string) (*repository
 	options.Search = query.Get("q")
 	if !utf8.ValidString(options.Search) {
 		return nil, fmt.Errorf("q must be valid UTF-8")
+	}
+	if strings.ContainsRune(options.Search, '\x00') {
+		return nil, fmt.Errorf("q must not contain null characters")
 	}
 	if query.Has("role") {
 		options.Role = query.Get("role")

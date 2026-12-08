@@ -145,3 +145,31 @@ func TestUserListKeepsSearchAndRoleInCount(t *testing.T) {
 		}
 	}
 }
+
+func TestNameSearchRejectsNullCharactersBeforeRepositoryCalls(t *testing.T) {
+	t.Setenv("FRUITBAR_JWT_SECRET", strings.Repeat("s", 32))
+	for _, resource := range []string{"products", "users"} {
+		for _, query := range []string{"%00", "%00Apple", "Ap%00ple", "Apple%00"} {
+			t.Run(resource+"/"+query, func(t *testing.T) {
+				products := &productListRepo{}
+				users := &userListRepo{}
+				req := httptest.NewRequest(http.MethodGet, "/"+resource+"?q="+query, nil)
+				req.Header.Set("Authorization", "Bearer test")
+				response := httptest.NewRecorder()
+				if resource == "products" {
+					h := &Product{repo: products}
+					h.GetProducts(response, req)
+				} else {
+					h := &User{repo: users, jwtRepo: &orderTestJWT{claims: models.JwtClaim{UserID: 1, UserRole: "admin"}}}
+					h.GetUsers(response, req)
+				}
+				if response.Code != http.StatusBadRequest {
+					t.Fatalf("status=%d, body=%s", response.Code, response.Body.String())
+				}
+				if products.fetched != nil || products.counted != nil || users.fetched != nil || users.counted != nil {
+					t.Fatal("invalid search reached the repository")
+				}
+			})
+		}
+	}
+}

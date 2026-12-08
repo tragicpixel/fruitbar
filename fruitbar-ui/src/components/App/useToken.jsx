@@ -3,7 +3,8 @@ const AuthContext = createContext(null);
 export function tokenClaims(token) {
   try {
     const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    return JSON.parse(atob(payload));
+    const bytes = Uint8Array.from(atob(payload), character => character.charCodeAt(0));
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch { return {}; }
 }
 function storedToken() {

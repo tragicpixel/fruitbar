@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { test, expect } from '../e2e/fixtures.js';
+import { reloadSavedProduct } from './product-reload.js';
 
 test('record the portfolio walkthrough', async ({ page, records }, testInfo) => {
   const started = performance.now();
@@ -63,9 +64,7 @@ test('record the portfolio walkthrough', async ({ page, records }, testInfo) => 
     await page.getByLabel('Stock', { exact: true }).fill('0');
     await submit('products', 'PUT', 'Update product');
     await expect(page.getByRole('status').filter({ hasText: `Successfully updated product ${product.ID}.` })).toBeVisible();
-    await page.reload();
-    await expect(page.getByLabel('Stock', { exact: true })).toHaveValue('0');
-    await page.getByRole('button', { name: 'Update product', exact: true }).scrollIntoViewIfNeeded();
+    await reloadSavedProduct(page, { ...product, numInStock: 0 });
   });
   await scene('04 / CREATE AN ORDER', 'Two items at $1.25: the server saves a $2.63 total, including 5% demo tax.', 11, async () => {
     await page.getByRole('link', { name: 'Orders', exact: true }).click();

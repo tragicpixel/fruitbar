@@ -67,4 +67,6 @@ npx playwright install chromium
 npm run demo:record
 ```
 
-The [recording script](../fruitbar-ui/demo/record.mjs) targets `http://127.0.0.1:3000` using the documented demo admin. It creates temporary records and reuses the browser suite's cleanup, including recovery after a lost response. Only a successful journey and cleanup replace the files in `docs/demo`. Raw footage stays in ignored `fruitbar-ui/test-results/portfolio`. The recording is opt-in and separate from CI; it does not change application behavior. `FFMPEG_PATH` can point to an FFmpeg executable outside PATH.
+The [recording script](../fruitbar-ui/demo/record.mjs) targets `http://127.0.0.1:3000` using the documented demo admin. It creates temporary records and reuses the browser suite's cleanup, including recovery after a lost response. Only a successful journey and cleanup replace the files in `docs/demo`. Raw footage stays in ignored `fruitbar-ui/test-results/portfolio`. The recording is opt-in and separate from CI; it does not change application behavior. `FFMPEG_PATH` can point to an FFmpeg executable outside PATH. Relative paths are resolved from the command's working directory (`fruitbar-ui` when using `npm run demo:record`).
+
+The normal test suites cover executable paths across working directories and a failed product reload that leaves stock at its default zero. The recording must receive a successful response and verify the loaded editor before accepting that value as persisted.

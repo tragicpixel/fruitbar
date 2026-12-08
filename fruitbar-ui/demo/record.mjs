@@ -2,10 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveFFmpegExecutable } from './ffmpeg.mjs';
 
 const ui = fileURLToPath(new URL('../', import.meta.url));
 const destination = path.resolve(ui, '../docs/demo');
-const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+const ffmpeg = resolveFFmpegExecutable(process.env.FFMPEG_PATH || 'ffmpeg');
 // Check video tooling before the browser creates any demo records.
 const filters = execFileSync(ffmpeg, ['-hide_banner', '-filters'], { encoding: 'utf8' });
 if (!/\bass\s+V->V/.test(filters)) throw new Error('FFmpeg must include the libass subtitle filter.');

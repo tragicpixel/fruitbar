@@ -95,7 +95,10 @@ export default function ResourceList({ title, singular, readList, columns, eyebr
     if (!validation.check(issues, event.currentTarget)) return;
     navigate(options);
   }
-  function clear() {
+  function clear(event) {
+    const owner = event.currentTarget.form.elements.namedItem('owner_id');
+    // Incomplete numbers report an empty value, so React may skip the DOM reset.
+    if (owner) owner.value = '';
     setDraft(defaults); validation.clearAll(); navigate({ ...defaults, offset: '0' });
   }
   const errorMessage = Object.values(validation.errors)[0] || error;

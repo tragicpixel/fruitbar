@@ -46,6 +46,35 @@ test('rejects incomplete owner numbers while allowing an intentionally empty fil
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('Clear filters resets incomplete owner numbers before applying again', async ({ page }) => {
+  await login(page);
+  await page.getByRole('link', { name: 'Orders', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Refresh list', exact: true })).toBeEnabled();
+  const owner = page.getByLabel('Owner ID', { exact: true });
+  // The second pass also clears when the URL already contains the default filters.
+  for (const incomplete of ['1e', '-']) {
+    await owner.pressSequentially(incomplete);
+    expect(await owner.evaluate(input => input.validity.badInput)).toBe(true);
+    await page.getByRole('button', { name: 'Apply filters', exact: true }).click();
+    await expect(owner).toHaveAccessibleDescription('Owner ID must be a positive integer.');
+
+    for (const action of ['Clear filters', 'Apply filters']) {
+      const [response] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/orders'),
+        page.getByRole('button', { name: action, exact: true }).click(),
+      ]);
+      expect(response.status()).toBe(200);
+      expect(new URL(response.url()).searchParams.has('owner_id')).toBe(false);
+      await expect(page.getByRole('button', { name: 'Refresh list', exact: true })).toBeEnabled();
+      await expect(owner).toHaveValue('');
+      expect(await owner.evaluate(input => input.validity.badInput)).toBe(false);
+      await expect(owner).not.toHaveAttribute('aria-invalid');
+      await expect(owner).not.toHaveAccessibleDescription('Owner ID must be a positive integer.');
+      await expect(page.getByRole('alert')).toHaveCount(0);
+    }
+  }
+});
+
 test('clears the password mismatch when the password is corrected to match confirmation', async ({ page }) => {
   await login(page);
   await page.getByRole('link', { name: 'Users', exact: true }).click();
